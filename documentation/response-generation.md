@@ -206,3 +206,28 @@ and the repeatable
 [benchmark script](https://github.com/hkchengrex/home-assistant-voice-io/blob/main/scripts/benchmark_voice_generation.py)
 are in the repository. Run the script with `--reference`, `--reference-text`,
 `--output`, and `--confirm-upload`; benchmark audio stays in your output folder.
+
+## Drama 3 Japanese candidates (experimental)
+
+An optional second backend runs [Aratako/Drama-3-Japanese](https://huggingface.co/Aratako/Drama-3-Japanese)
+on a private ZeroGPU Space. It does not replace or change the OmniVoice workflow
+above. It downloads candidate clips and a JSON report for review and never
+publishes to a playback library:
+
+```bash
+voice-io drama-generate \
+  --text-file voice-data/welcome-lines.txt \
+  --output-dir voice-data/drama-candidates \
+  --reference voice-data/reference.wav \
+  --reference-text "Exact words of the reference." \
+  --confirm-upload
+```
+
+Unlike OmniVoice, each reference (up to three, same speaker) needs its exact
+transcript. `--caption` adds a Japanese voice and style description, and Japanese
+inline tags such as `[笑いながら]` can appear in the text. Sampling uses
+`--temperature`, `--top-p` and `--top-k`; there is no speed or duration control.
+Line *i* of a batch uses `--seed` + *i*, and the same seed reproduces the same
+take. Output is 44.1 kHz mono. Use is subject to the Fish Audio Community License.
+See [`deploy/huggingface/drama3-japanese`](https://github.com/hkchengrex/home-assistant-voice-io/tree/main/deploy/huggingface/drama3-japanese)
+for the Space, its API and measured timings.

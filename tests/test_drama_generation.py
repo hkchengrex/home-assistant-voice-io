@@ -1,0 +1,172 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from ha_voice.drama_generation import (
+    DramaReference,
+    DramaSettings,
+    HuggingFaceDramaGenerator,
+)
+from ha_voice.voice_generation import GeneratedBatch, VoiceGenerationError
+
+ROOT = Path(__file__).parents[1]
+
+
+class FakeClient:
+    def __init__(self, result=None, errors=()):
+        self.result = result
+        self.errors = list(errors)
+        self.calls = []
+
+    def predict(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        if self.errors:
+            raise self.errors.pop(0)
+        return self.result
+
+
+def _wav(path: Path) -> Path:
+    path.write_bytes(b"RIFF")
+    return path
+
+
+def _generator(client, **kwargs):
+    return HuggingFaceDramaGenerator(
+        client=client, file_wrapper=lambda path: {"upload": path}, sleep=lambda _: None, **kwargs,
+    )
+
+
+def _done(files, count=None):
+    return files, {"schema_version": 1, "status": "done", "count": count or len(files), "items": []}
+
+
+def test_batch_sends_texts_settings_and_padded_reference_slots(tmp_path):
+    out = [_wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav")]
+    client = FakeClient(_done([str(out[0]), {"path": str(out[1])}]))
+    reference = _wav(tmp_path / "ref.wav")
+    result = _generator(client).generate_batch(
+        texts=[" 一。 ", "二。"],
+        references=[DramaReference(reference, " 書き起こし ")],
+        settings=DramaSettings(caption=" 優しく ", temperature=0.8, top_p=0.95, top_k=40,
+                               max_frames=256, seed=5),
+        consent_to_upload=True,
+    )
+    args, kwargs = client.calls[0]
+    assert kwargs == {"api_name": "/synthesize_batch"}
+    assert args == (
+        ["一。", "二。"], "優しく", 0.8, 0.95, 40, 256, 5,
+        {"upload": str(reference.resolve())}, "書き起こし", None, "", None, "",
+    )
+    assert result.audio_paths == tuple(out)
+
+
+def test_references_require_consent_and_transcripts(tmp_path):
+    reference = _wav(tmp_path / "ref.wav")
+    generator = _generator(FakeClient())
+    with pytest.raises(ValueError, match="consent"):
+        generator.generate_batch(texts=["一"], references=[DramaReference(reference, "t")])
+    with pytest.raises(ValueError, match="transcript"):
+        generator.generate_batch(
+            texts=["一"], references=[DramaReference(reference, " ")], consent_to_upload=True,
+        )
+    with pytest.raises(ValueError, match="at most 3"):
+        generator.generate_batch(
+            texts=["一"], references=[DramaReference(reference, "t")] * 4, consent_to_upload=True,
+        )
+
+
+def test_caption_only_generation_needs_no_upload_consent(tmp_path):
+    client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))]))
+    _generator(client).generate_batch(texts=["一"], settings=DramaSettings(caption="落ち着いた声"))
+    assert client.calls[0][0][7:] == (None, "", None, "", None, "")
+
+
+@pytest.mark.parametrize("settings", [
+    DramaSettings(temperature=0), DramaSettings(top_p=0), DramaSettings(top_k=0),
+    DramaSettings(max_frames=1025), DramaSettings(seed=-2), DramaSettings(caption="x" * 301),
+])
+def test_out_of_range_settings_are_rejected_before_upload(settings):
+    client = FakeClient()
+    with pytest.raises(ValueError):
+        _generator(client).generate_batch(texts=["一"], settings=settings)
+    assert client.calls == []
+
+
+def test_incomplete_batch_is_rejected(tmp_path):
+    client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))], count=2))
+    with pytest.raises(VoiceGenerationError, match="incomplete"):
+        _generator(client).generate_batch(texts=["一", "二"])
+
+
+def test_transient_failures_are_retried_once(tmp_path):
+    client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))]),
+                        errors=[RuntimeError("No GPU was available")])
+    _generator(client).generate_batch(texts=["一"])
+    assert len(client.calls) == 2
+    client = FakeClient(errors=[RuntimeError("bad input")])
+    with pytest.raises(VoiceGenerationError, match="bad input"):
+        _generator(client).generate_batch(texts=["一"])
+
+
+def test_cli_downloads_candidates_with_report(tmp_path, monkeypatch, capsys):
+    import ha_voice.cli as cli
+
+    captured = {}
+    sources = [_wav(tmp_path / "x.wav"), _wav(tmp_path / "y.wav")]
+
+    class FakeGenerator:
+        def __init__(self, **kwargs):
+            captured["init"] = kwargs
+
+        def generate_batch(self, **kwargs):
+            captured["batch"] = kwargs
+            return GeneratedBatch(tuple(sources), {"count": 2, "items": [
+                {"index": 0, "finish_reason": "eos"}, {"index": 1, "finish_reason": "length"},
+            ]})
+
+    monkeypatch.setattr(cli, "HuggingFaceDramaGenerator", FakeGenerator)
+    lines = tmp_path / "lines.txt"
+    lines.write_text("﻿一。\n\n二。\n", encoding="utf-8")
+    out = tmp_path / "out"
+    cli.main([
+        "--config", str(ROOT / "commands.toml"), "drama-generate", "--text-file", str(lines),
+        "--output-dir", str(out), "--reference", str(tmp_path / "r.wav"),
+        "--reference-text", "書き起こし", "--seed", "3", "--confirm-upload",
+    ])
+    batch = captured["batch"]
+    assert batch["texts"] == ["一。", "二。"]
+    assert batch["references"] == [DramaReference((tmp_path / "r.wav").resolve(), "書き起こし")]
+    assert batch["settings"].seed == 3 and batch["consent_to_upload"] is True
+    report = json.loads(next(out.glob("*.json")).read_text(encoding="utf-8"))
+    assert [f["text"] for f in report["files"]] == ["一。", "二。"]
+    assert len(list(out.glob("*.wav"))) == 2
+    assert "line(s) [2] hit --max-frames" in capsys.readouterr().out
+
+
+def test_cli_requires_paired_transcripts_and_consent(tmp_path):
+    import ha_voice.cli as cli
+
+    base = ["--config", str(ROOT / "commands.toml"), "drama-generate", "--text", "一",
+            "--output-dir", str(tmp_path), "--reference", str(tmp_path / "r.wav")]
+    with pytest.raises(SystemExit, match="reference-text"):
+        cli.main(base)
+    with pytest.raises(SystemExit, match="confirm-upload"):
+        cli.main(base + ["--reference-text", "t"])
+
+
+def test_transient_connection_failures_are_retried(monkeypatch):
+    import ha_voice.drama_generation as drama
+
+    attempts = []
+
+    def factory(space_id, token):
+        attempts.append(space_id)
+        if len(attempts) == 1:
+            raise ConnectionError("An existing connection was forcibly closed by the remote host")
+        return FakeClient()
+
+    monkeypatch.setattr(drama, "_gradio_components", lambda: (factory, lambda path: path))
+    generator = HuggingFaceDramaGenerator(sleep=lambda _: None)
+    assert isinstance(generator.client, FakeClient) and len(attempts) == 2

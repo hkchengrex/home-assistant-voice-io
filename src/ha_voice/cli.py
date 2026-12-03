@@ -29,6 +29,12 @@ from .responses import VoiceResponsePlayer
 from .voice_mode import VoiceMode
 from .services import SystemdUserServiceManager
 from .start_phrase import StartPhraseGate
+from .drama_generation import (
+    DEFAULT_DRAMA_SPACE_ID,
+    DramaReference,
+    DramaSettings,
+    HuggingFaceDramaGenerator,
+)
 from .voice_generation import (
     DEFAULT_API_NAME,
     DEFAULT_SPACE_ID,
@@ -114,6 +120,42 @@ def _parser() -> argparse.ArgumentParser:
     clone.add_argument(
         "--confirm-upload",
         action="store_true",
+        help="confirm that the reference voice may be uploaded to the Space",
+    )
+
+    drama = subparsers.add_parser(
+        "drama-generate",
+        help="download Drama 3 Japanese candidate clips for review (no publishing)",
+    )
+    drama_text = drama.add_mutually_exclusive_group(required=True)
+    drama_text.add_argument("--text", help="text spoken in one new clip")
+    drama_text.add_argument(
+        "--text-file", type=_project_path,
+        help="UTF-8 file with 1–8 non-empty lines, generated as one batch",
+    )
+    drama.add_argument("--output-dir", type=_project_path, required=True)
+    drama.add_argument(
+        "--reference", type=_project_path, action="append", default=[],
+        help="reference clip of the target speaker (repeat up to 3 times)",
+    )
+    drama.add_argument(
+        "--reference-text", action="append", default=[],
+        help="exact transcript of each --reference, in the same order",
+    )
+    drama.add_argument("--caption", default="", help="optional voice and style description")
+    drama.add_argument("--temperature", type=float, default=1.0)
+    drama.add_argument("--top-p", type=float, default=0.9)
+    drama.add_argument("--top-k", type=int, default=30)
+    drama.add_argument("--max-frames", type=int, default=512, help="per line; 512 is about 24 s")
+    drama.add_argument("--seed", type=int, default=-1, help="base seed; line i uses seed + i")
+    drama.add_argument("--space", default=DEFAULT_DRAMA_SPACE_ID)
+    drama.add_argument("--attempts", type=int, default=2)
+    drama.add_argument(
+        "--token-env", default="HF_TOKEN",
+        help="environment variable containing an optional Hugging Face token",
+    )
+    drama.add_argument(
+        "--confirm-upload", action="store_true",
         help="confirm that the reference voice may be uploaded to the Space",
     )
 
@@ -551,6 +593,62 @@ def _percentile(values: list[float], percentile: float) -> float:
     return float(np.percentile(np.asarray(values), percentile))
 
 
+def _drama_generate(args: argparse.Namespace) -> None:
+    import json
+    import shutil
+
+    if len(args.reference) != len(args.reference_text):
+        raise SystemExit("Give one --reference-text for each --reference, in the same order.")
+    if args.reference and not args.confirm_upload:
+        raise SystemExit(
+            "Add --confirm-upload after confirming the reference voice may be "
+            "sent to the Hugging Face Space."
+        )
+    token = os.environ.get(args.token_env) if args.token_env else None
+    try:
+        texts = (
+            [line for line in args.text_file.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+            if args.text_file is not None else [args.text]
+        )
+        generator = HuggingFaceDramaGenerator(
+            space_id=args.space, token=token, max_attempts=args.attempts,
+        )
+        result = generator.generate_batch(
+            texts=texts,
+            references=[
+                DramaReference(audio, transcript)
+                for audio, transcript in zip(args.reference, args.reference_text)
+            ],
+            settings=DramaSettings(
+                caption=args.caption, temperature=args.temperature, top_p=args.top_p,
+                top_k=args.top_k, max_frames=args.max_frames, seed=args.seed,
+            ),
+            consent_to_upload=args.confirm_upload,
+        )
+        output = args.output_dir
+        output.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        files = []
+        for index, (text, source) in enumerate(zip(texts, result.audio_paths), start=1):
+            destination = output / f"drama_{stamp}_{index:02d}.wav"
+            shutil.copyfile(source, destination)
+            files.append({"file": destination.name, "text": text.strip()})
+            print(f"Downloaded candidate: {destination}")
+        report = output / f"drama_{stamp}.json"
+        report.write_text(json.dumps({
+            "space": args.space, "caption": args.caption,
+            "references": [str(path) for path in args.reference],
+            "files": files, "remote_metrics": result.remote_metrics,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+    except (OSError, ValueError, VoiceGenerationError) as exc:
+        raise SystemExit(str(exc)) from exc
+    truncated = [item["index"] + 1 for item in result.remote_metrics.get("items", [])
+                 if item.get("finish_reason") != "eos"]
+    if truncated:
+        print(f"Warning: line(s) {truncated} hit --max-frames and may be cut off.")
+    print(f"Report: {report}")
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -587,6 +685,10 @@ def main(
             assets_dir=args.assets,
             response_dir=args.response_workspace,
         )
+        return
+
+    if args.subcommand == "drama-generate":
+        _drama_generate(args)
         return
 
     config = _load_app_config(config_path)
