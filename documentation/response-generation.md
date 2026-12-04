@@ -240,9 +240,13 @@ Inputs:
 
 Captions and tags can be applied inconsistently when they conflict with the
 reference voice. The JSON report records every input (caption, references with
-transcripts, sampling settings) and each line's seed, so any take can be
-regenerated exactly.
-Line *i* of a batch uses `--seed` + *i*, and the same seed reproduces the same
-take. Output is 44.1 kHz mono. Use is subject to the Fish Audio Community License.
+transcripts, sampling settings) and each line's seed.
+A text file holds up to 32 lines (300 characters each, 4800 in all). The Space
+generates them together, so one request of many lines is much faster than several
+small ones: eight short lines take about 2–5 seconds of GPU time and 32 about 5–7.
+Line *i* of a batch uses `--seed` + *i*. Repeating a request with the same lines
+and seed normally reproduces its takes, but a line can come out differently when
+it is sent with a different number of lines or after the Space is rebuilt, so keep
+the audio of a take you like. Output is 44.1 kHz mono. Use is subject to the Fish Audio Community License.
 See [`deploy/huggingface/drama3-japanese`](https://github.com/hkchengrex/home-assistant-voice-io/tree/main/deploy/huggingface/drama3-japanese)
 for the Space, its API and measured timings.

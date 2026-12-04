@@ -34,11 +34,11 @@ def test_validation_cleans_texts_and_drops_empty_reference_slots():
 
 
 @pytest.mark.parametrize("kwargs, message", [
-    ({"texts": []}, "1–8"),
-    ({"texts": ["x"] * 9}, "1–8"),
+    ({"texts": []}, "1–32"),
+    ({"texts": ["x"] * 33}, "1–32"),
     ({"texts": ["  "]}, "non-empty"),
     ({"texts": ["x" * 301]}, "300"),
-    ({"texts": ["x" * 300] * 5}, "1200"),
+    ({"texts": ["x" * 300] * 17}, "4800"),
     ({"temperature": 0}, "temperature"),
     ({"top_p": 1.5}, "top_p"),
     ({"top_k": 2.5}, "top_k"),
@@ -56,10 +56,16 @@ def test_validation_rejects_unbounded_or_malformed_requests(kwargs, message):
         validate(**kwargs)
 
 
-def test_gpu_allocation_scales_with_lines_and_is_capped():
-    assert batch.gpu_seconds(["a"]) == 26
-    assert batch.gpu_seconds(["a"] * 8) == 68
-    assert batch.gpu_seconds(["a"] * 100) == 120
+def test_gpu_allocation_covers_every_line_running_to_the_frame_limit():
+    one_round = batch.gpu_seconds(["a"] * 16, 512)
+    assert batch.gpu_seconds(["a"], 512) < one_round < batch.gpu_seconds(["a"] * 17, 512)
+    assert one_round < batch.gpu_seconds(["a"] * 16, 1024)
+    # Long references leave room for fewer lines in a round, so more rounds.
+    transcripts, seconds = ["t" * 100] * 3, 60.0
+    assert batch.gpu_seconds(["a"] * 16, 512, transcripts, seconds) > one_round
+    assert batch.gpu_seconds(["a"] * 32, 512) <= batch.MAX_GPU_SECONDS
+    with pytest.raises(ValueError, match="send fewer lines or lower max_frames"):
+        batch.gpu_seconds(["a"] * 32, 1024, transcripts, 90.0)
 
 
 class Recorder:
@@ -71,20 +77,22 @@ class Recorder:
         self.encoded.append(audio)
         return f"tokens:{audio}"
 
-    def synthesize(self, text, caption, transcripts, tokens, temperature, top_p, top_k, frames, seed):
-        self.calls.append((text, caption, transcripts, tokens, seed))
-        return np.full(4410 * len(text), 0.5), "eos", 3
+    def synthesize(self, texts, caption, transcripts, tokens, temperature, top_p, top_k, frames, seeds):
+        self.calls.append((texts, caption, transcripts, tokens, seeds))
+        return [(np.full(4410 * len(text), 0.5), "eos", 3) for text in texts], {"steps": 3}
 
 
-def test_batch_encodes_references_once_and_seeds_each_line():
+def test_batch_encodes_references_once_and_synthesizes_lines_together():
     recorder = Recorder()
     audio, metrics = batch.generate_batch(
         ["一", "二二"], "cap", 1.0, 0.9, 30, 512, 7, [("r1.wav", "t1"), ("r2.wav", "t2")],
         encode_reference=recorder.encode, synthesize=recorder.synthesize, sample_rate=44100,
     )
     assert recorder.encoded == ["r1.wav", "r2.wav"]
-    assert [call[4] for call in recorder.calls] == [7, 8]
-    assert recorder.calls[0][2:4] == (["t1", "t2"], ["tokens:r1.wav", "tokens:r2.wav"])
+    assert recorder.calls == [
+        (["一", "二二"], "cap", ["t1", "t2"], ["tokens:r1.wav", "tokens:r2.wav"], [7, 8])
+    ]
+    assert metrics["profile"] == {"steps": 3}
     assert [a.dtype for a in audio] == [np.dtype("<i2")] * 2
     assert audio[0][0] == round(0.5 * 32767)
     assert metrics["count"] == 2 and metrics["status"] == "done"
@@ -103,12 +111,12 @@ def test_random_seed_is_drawn_once_for_the_batch():
         sample_rate=44100, draw_seed=lambda: batch.MAX_SEED,
     )
     assert metrics["base_seed"] == batch.MAX_SEED
-    assert [call[4] for call in recorder.calls] == [batch.MAX_SEED, 0]
+    assert recorder.calls[0][4] == [batch.MAX_SEED, 0]
 
 
 def test_invalid_model_audio_is_rejected():
     def silent(*_args):
-        return np.array([]), "eos", 0
+        return [(np.array([]), "eos", 0)], {}
 
     with pytest.raises(RuntimeError, match="line 1"):
         batch.generate_batch(

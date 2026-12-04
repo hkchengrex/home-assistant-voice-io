@@ -239,3 +239,45 @@ def test_cli_lists_tags_and_warns_about_unknown_ones(tmp_path, monkeypatch, caps
     assert report["settings"]["caption"] == "落ち着いた声"
     assert report["references"] == [{"audio": str((tmp_path / "r.wav").resolve()), "transcript": "書き起こし"}]
     assert report["files"][0]["seed"] == 42
+
+
+def _remote_client(names):
+    files = [{"path": f"/tmp/{name}", "url": f"https://space.example/file={name}"} for name in names]
+    client = FakeClient(_done(files))
+    client.src = "https://space.example/"
+    client.headers, client.cookies = {"x-test": "1"}, {}
+    return client
+
+
+def test_remote_outputs_are_downloaded_in_input_order(monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    seen = []
+
+    def serve(request):
+        seen.append((str(request.url), request.headers["x-test"]))
+        return httpx.Response(200, content=request.url.path.encode())
+
+    monkeypatch.setattr(
+        "ha_voice.drama_generation._http_client",
+        lambda client: httpx.Client(transport=httpx.MockTransport(serve), headers=client.headers),
+    )
+    names = [f"{index}.wav" for index in range(20)]
+    result = _generator(_remote_client(names)).generate_batch(texts=["一。"] * 20)
+    assert [path.read_bytes() for path in result.audio_paths] == [
+        f"/file={name}".encode() for name in names
+    ]
+    assert sorted(seen) == sorted((f"https://space.example/file={name}", "1") for name in names)
+
+
+def test_remote_outputs_must_come_from_the_space_and_download_fully(monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    client = _remote_client(["a.wav"])
+    client.result[0][0]["url"] = "https://elsewhere.example/file=a.wav"
+    with pytest.raises(VoiceGenerationError, match="outside its Space"):
+        _generator(client).generate_batch(texts=["一。"])
+    monkeypatch.setattr(
+        "ha_voice.drama_generation._http_client",
+        lambda client: httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(404))),
+    )
+    with pytest.raises(VoiceGenerationError, match="Could not download"):
+        _generator(_remote_client(["a.wav"])).generate_batch(texts=["一。"])

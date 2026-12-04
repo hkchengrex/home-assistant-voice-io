@@ -5,6 +5,9 @@ from pathlib import Path
 
 UPSTREAM_SPACE = "Aratako/Drama-3-Japanese-Demo"
 UPSTREAM_REVISION = "98c2982775e900ec6fc6966b887dc9d1159782fb"
+SPACE_FILES = (
+    "app.py", "batch_api.py", "batched_generate.py", "decode_kernels.py", "requirements.txt",
+)
 
 
 def main():
@@ -39,10 +42,10 @@ def main():
     directory = Path(__file__).resolve().parent
     commit = api.create_commit(
         repo_id=args.space, repo_type="space", parent_commit=current,
-        commit_message="Deploy batch synthesis API and platform-compatible requirements",
+        commit_message="Deploy batched synthesis and platform-compatible requirements",
         operations=[
             CommitOperationAdd(path_in_repo=name, path_or_fileobj=directory / name)
-            for name in ("app.py", "batch_api.py", "requirements.txt")
+            for name in SPACE_FILES
         ],
     )
     print(commit.oid)

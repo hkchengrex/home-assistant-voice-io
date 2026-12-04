@@ -6,12 +6,14 @@ downloads candidate clips for review; it does not publish to a playback library.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 import math
 import os
 from pathlib import Path
 import re
+import tempfile
 import time
 from typing import Any, Callable, Sequence
 
@@ -26,8 +28,11 @@ from .voice_generation import (
 DEFAULT_DRAMA_SPACE_ID = "hkchengrex/Drama-3-Japanese"
 DEFAULT_DRAMA_API_NAME = "/synthesize_batch"
 MAX_REFERENCES = 3
+MAX_LINES = 32
+MAX_TOTAL_CHARS = 4800
 MAX_FRAMES = 1024
 MAX_SEED = 2**32 - 1
+DOWNLOAD_WORKERS = 8
 _INLINE_TAG = re.compile(r"\[([^\[\]]+)\]")
 
 
@@ -75,7 +80,8 @@ def _gradio_components() -> tuple[Callable[[str, str | None], Any], FileWrapper]
         ) from exc
 
     def create_client(space_id: str, token: str | None) -> Any:
-        return Client(space_id, token=token, verbose=False)
+        # Outputs are fetched by _download_outputs instead.
+        return Client(space_id, token=token, verbose=False, download_files=False)
 
     return create_client, handle_file
 
@@ -89,6 +95,53 @@ def _audio_path(value: Any) -> Path:
     if not path.is_file():
         raise VoiceGenerationError("The generated audio download is unavailable")
     return path
+
+
+def _http_client(client: Any) -> Any:
+    import httpx
+
+    return httpx.Client(
+        headers=dict(client.headers), cookies=dict(client.cookies),
+        follow_redirects=True, timeout=60,
+    )
+
+
+def _download_outputs(client: Any, files: Sequence[dict[str, Any]], attempts: int) -> list[Path]:
+    """Fetch a batch's remote files, several at a time over shared connections.
+
+    gradio_client opens a new connection per file and fetches them in turn, which
+    takes longer than generating the batch does.
+    """
+    origin = str(client.src).rstrip("/") + "/"
+    urls = [str(item.get("url") or "") for item in files]
+    if not all(url.startswith(origin) for url in urls):
+        # The session's credentials go only to the Space itself.
+        raise VoiceGenerationError("Drama returned audio outside its Space")
+    directory = Path(tempfile.mkdtemp(prefix="drama-"))
+
+    def fetch(index: int) -> Path:
+        destination = directory / f"{index + 1:04d}.wav"
+        for attempt in range(1, attempts + 1):
+            try:
+                with http.stream("GET", urls[index]) as response:
+                    response.raise_for_status()
+                    with destination.open("wb") as output:
+                        for chunk in response.iter_bytes():
+                            output.write(chunk)
+                return destination
+            except Exception as exc:
+                if attempt == attempts or not _transient_remote_error(exc):
+                    raise
+        raise AssertionError("unreachable")
+
+    try:
+        with _http_client(client) as http, ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:
+            return list(pool.map(fetch, range(len(files))))
+    except Exception as exc:
+        detail = " ".join(str(exc).split())[:300]
+        raise VoiceGenerationError(
+            f"Could not download the generated audio ({type(exc).__name__}: {detail})"
+        ) from exc
 
 
 def _check_number(name: str, value: Any, low: float, high: float, *, integer: bool = False,
@@ -186,20 +239,22 @@ class HuggingFaceDramaGenerator:
         self, *, texts: Sequence[str], references: Sequence[DramaReference] = (),
         settings: DramaSettings | None = None, consent_to_upload: bool = False,
     ) -> GeneratedBatch:
-        """Download 1–8 candidate clips (44.1 kHz PCM16 WAV) in input order.
+        """Download 1–32 candidate clips (44.1 kHz PCM16 WAV) in input order.
 
         Lines share the caption, references and sampling settings; each line gets
         its own seed (base seed + index), reported in ``remote_metrics``.
         """
         if references and not consent_to_upload:
             raise ValueError("Uploading reference voice audio requires explicit consent")
-        if isinstance(texts, (str, bytes)) or not 1 <= len(texts) <= 8:
-            raise ValueError("texts must contain 1–8 strings")
+        if isinstance(texts, (str, bytes)) or not 1 <= len(texts) <= MAX_LINES:
+            raise ValueError(f"texts must contain 1–{MAX_LINES} strings")
         if any(not isinstance(text, str) or not text.strip() for text in texts):
             raise ValueError("Each text must be a non-empty string")
         lines = [text.strip() for text in texts]
-        if any(len(text) > 300 for text in lines) or sum(map(len, lines)) > 1200:
-            raise ValueError("Batch text is limited to 300 characters per line and 1200 total")
+        if any(len(text) > 300 for text in lines) or sum(map(len, lines)) > MAX_TOTAL_CHARS:
+            raise ValueError(
+                f"Batch text is limited to 300 characters per line and {MAX_TOTAL_CHARS} total"
+            )
         for index, text in enumerate(lines, start=1):
             _check_brackets(text, f"Line {index}")
             if not _INLINE_TAG.sub("", text).strip():
@@ -231,4 +286,8 @@ class HuggingFaceDramaGenerator:
             or not isinstance(files, (list, tuple)) or len(files) != len(lines)
         ):
             raise VoiceGenerationError("Drama returned an incomplete or failed batch")
-        return GeneratedBatch(tuple(_audio_path(file) for file in files), dict(metrics))
+        if all(isinstance(file, dict) and file.get("url") for file in files):
+            paths = _download_outputs(self.client, files, self.max_attempts)
+        else:  # a client that downloads its outputs itself
+            paths = [_audio_path(file) for file in files]
+        return GeneratedBatch(tuple(paths), dict(metrics))

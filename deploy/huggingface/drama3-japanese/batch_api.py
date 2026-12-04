@@ -1,7 +1,8 @@
 """Bounded batch synthesis for a Drama 3 Japanese Space (Apache-2.0).
 
-Drama 3 decodes one sequence at a time, so a batch shares one GPU allocation and
-one set of encoded references, then generates its lines sequentially.
+A batch shares one GPU allocation and one set of encoded references, and the Space
+generates its lines together (see batched_generate.py). Starting a GPU task costs
+far more than a line does, so a request may carry several rounds of lines.
 """
 
 from __future__ import annotations
@@ -11,13 +12,21 @@ import time
 
 import numpy as np
 
-MAX_ITEMS = 8
+MAX_ITEMS = 32
 MAX_TEXT_CHARS = 300
-MAX_TOTAL_CHARS = 1200
+MAX_TOTAL_CHARS = 4800
 MAX_REFERENCES = 3
 MAX_REFERENCE_SECONDS = 30
 MAX_FRAMES = 1024  # about 47.5 seconds at 44.1 kHz with a 2048-sample stride
 MAX_SEED = 2**32 - 1
+MAX_GPU_SECONDS = 120
+FRAMES_PER_SECOND = 44100 / 2048
+# How batched_generate.py lays out its caches: (rows a line may have, prompt plus
+# frames; lines decoded together; seconds per decode step). Steps measured 27, 23,
+# 20 and 16 ms on the 48 GB slice; these leave about 1.4x headroom.
+DECODE_LAYOUTS = ((1024, 16, 0.038), (2048, 8, 0.032), (4096, 4, 0.03), (8192, 1, 0.03))
+SETUP_SECONDS = 12  # a new process, reference encoding and prompt prefill, with headroom
+CODEC_SECONDS_PER_FRAME = 0.001
 
 
 def _number(name, value, low, high, *, integer=False, low_open=False):
@@ -78,14 +87,32 @@ def validate_request(texts, caption, temperature, top_p, top_k, max_frames, seed
     return texts, caption, pairs
 
 
-def gpu_seconds(texts, *_args, **_kwargs):
-    """ZeroGPU allocation for a batch: fixed setup plus a per-line allowance.
+def gpu_seconds(texts, max_frames, transcripts=(), reference_seconds=0.0):
+    """ZeroGPU allocation for a request: what it takes if every line runs to max_frames.
 
-    Measured on the 48 GB slice: 8 short lines took 11–15 s including reference
-    encoding, so this leaves roughly 4x headroom while keeping queue priority.
+    Lines decode together in rounds; how many fit a round depends on the rows of
+    the longest prompt (estimated here from its text and reference audio) plus
+    max_frames. Raises ValueError when the request cannot finish within
+    MAX_GPU_SECONDS.
     """
-    count = len(texts) if isinstance(texts, list) else 1
-    return min(120, 20 + 6 * count)
+    text_rows = 64 + 2 * (sum(map(len, transcripts)) + max(map(len, texts)))
+    rows = text_rows + reference_seconds * FRAMES_PER_SECOND + max_frames
+    layout = next((layout for layout in DECODE_LAYOUTS if rows <= layout[0]), None)
+    if layout is None:
+        raise ValueError("The references and max_frames are too long to decode together")
+    _, together, step_seconds = layout
+    rounds = math.ceil(len(texts) / together)
+    seconds = (
+        SETUP_SECONDS
+        + rounds * max_frames * step_seconds
+        + len(texts) * max_frames * CODEC_SECONDS_PER_FRAME
+    )
+    if seconds > MAX_GPU_SECONDS:
+        raise ValueError(
+            f"{len(texts)} lines of up to {max_frames} frames could need {seconds:.0f} s of "
+            f"GPU time (limit {MAX_GPU_SECONDS}); send fewer lines or lower max_frames"
+        )
+    return math.ceil(seconds)
 
 
 def generate_batch(
@@ -93,12 +120,12 @@ def generate_batch(
     *, encode_reference, synthesize, sample_rate, synchronize=lambda: None,
     device_name="unknown", draw_seed=None,
 ):
-    """Encode references once, then synthesize each line with its own seed.
+    """Encode references once, then synthesize the lines, each with its own seed.
 
-    ``encode_reference(path) -> tokens`` and ``synthesize(text, caption,
-    transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seed) ->
-    (float waveform, finish_reason, frames)`` are supplied by the Space. With
-    ``seed == -1`` one base seed is drawn; line ``i`` uses ``base + i``.
+    ``encode_reference(path) -> tokens`` and ``synthesize(texts, caption,
+    transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds) ->
+    ([(float waveform, finish_reason, frames)], profile)`` are supplied by the
+    Space. With ``seed == -1`` one base seed is drawn; line ``i`` uses ``base + i``.
     """
     synchronize()
     start = time.perf_counter()
@@ -110,20 +137,22 @@ def generate_batch(
         base_seed = int(draw_seed()) if draw_seed else 0
     else:
         base_seed = int(seed)
+    seeds = [(base_seed + index) % (MAX_SEED + 1) for index in range(len(texts))]
     generated, items = [], []
     generation_start = time.perf_counter()
-    for index, text in enumerate(texts):
-        line_seed = (base_seed + index) % (MAX_SEED + 1)
-        waveform, reason, frames = synthesize(
-            text, caption, transcripts, prompt_tokens, float(temperature),
-            float(top_p), int(top_k), int(max_frames), line_seed,
-        )
+    lines, profile = synthesize(
+        texts, caption, transcripts, prompt_tokens, float(temperature),
+        float(top_p), int(top_k), int(max_frames), seeds,
+    )
+    if len(lines) != len(texts):
+        raise RuntimeError("The model returned a different number of lines")
+    for index, (waveform, reason, frames) in enumerate(lines):
         waveform = np.asarray(waveform)
         if waveform.ndim != 1 or not waveform.size or not np.isfinite(waveform).all():
             raise RuntimeError(f"The model returned invalid audio for line {index + 1}")
         generated.append(np.round(np.clip(waveform, -1, 1) * 32767).astype("<i2"))
         items.append({
-            "index": index, "seed": line_seed, "finish_reason": reason,
+            "index": index, "seed": seeds[index], "finish_reason": reason,
             "frames": int(frames), "audio_seconds": len(waveform) / sample_rate,
         })
     synchronize()
@@ -133,7 +162,7 @@ def generate_batch(
         "sample_rate": sample_rate, "gpu": device_name, "references": len(pairs),
         "base_seed": base_seed, "reference_seconds": reference_seconds,
         "generation_seconds": end - generation_start, "gpu_task_seconds": end - start,
-        "items": items,
+        "profile": profile, "items": items,
     }
 
 
@@ -154,8 +183,8 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
     with demo:
         with gr.Accordion("Batch synthesis API", open=False):
             gr.Markdown(
-                "Generate up to 8 short lines with one caption and shared references. "
-                "Lines are generated sequentially in one GPU allocation; outputs follow input order."
+                f"Generate up to {MAX_ITEMS} short lines with one caption and shared references. "
+                "Lines are generated together in one GPU allocation; outputs follow input order."
             )
             texts = gr.JSON(value=["こんにちは。", "おやすみなさい。"], label="Texts (JSON list)")
             caption = gr.Textbox(value="", label="Caption (optional)")
@@ -181,12 +210,16 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
                 texts, caption, pairs = validate_request(
                     texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
                 )
+                reference_seconds = 0.0
                 for audio, _ in pairs:
                     info = sf.info(audio)
                     if not 0 < info.duration <= MAX_REFERENCE_SECONDS:
                         raise ValueError(f"Each reference must be at most {MAX_REFERENCE_SECONDS} seconds")
                     if info.channels > 2 or info.samplerate > 192000:
                         raise ValueError("Use mono or stereo reference audio at up to 192 kHz")
+                    reference_seconds += info.duration
+                # Refuse a request that cannot finish before acquiring the GPU.
+                gpu_seconds(texts, max_frames, [t for _, t in pairs], reference_seconds)
                 if validate_texts is not None:
                     for text in texts:
                         validate_texts(text, caption, [t for _, t in pairs])

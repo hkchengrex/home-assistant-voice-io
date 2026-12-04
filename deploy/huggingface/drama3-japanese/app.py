@@ -1,8 +1,13 @@
 # Derived from Aratako/Drama-3-Japanese-Demo, revision
 # 98c2982775e900ec6fc6966b887dc9d1159782fb, under the Fish Audio Community License
-# (see LICENSE). Changes: reference encoding and single-line generation are factored
-# into helpers shared with the /synthesize_batch extension in batch_api.py.
-# Built with Fish Audio.
+# (see LICENSE). Changes: lines are generated together by batched_generate.py, the
+# codec decodes them together, encoded references are kept between requests, and the
+# single-clip endpoint shares the GPU task of the /synthesize_batch extension in
+# batch_api.py. Built with Fish Audio.
+#
+# ZeroGPU runs every GPU task in a new process, so nothing a task computes outlives
+# it: what is worth keeping (encoded references) goes back to this process.
+import hashlib
 import os
 import secrets
 import subprocess
@@ -57,8 +62,9 @@ import soundfile as sf
 import torch
 from fish_speech.models.dac.inference import load_model
 from fish_speech.models.text2semantic.fish_omni.generate import (
+    DRAMA3_GENERATION_START,
+    DRAMA3_MESSAGE_END,
     build_drama3_prompt,
-    generate_drama3,
     validate_drama3_text,
 )
 from fish_speech.models.text2semantic.fish_omni.model import FishOmniModel
@@ -67,6 +73,7 @@ from loguru import logger
 from torchaudio.functional import resample
 
 from batch_api import attach_batch_api, generate_batch, gpu_seconds
+from batched_generate import BatchedDrama3
 
 torch.set_num_threads(4)
 model_path = Path(
@@ -93,19 +100,40 @@ codec = load_model("modded_dac_vq", str(model_path / "codec.pth"), device="cpu")
 )
 if (codec.sample_rate, codec.frame_length) != (44100, 2048):
     raise ValueError("Unexpected codec sample rate / frame stride")
+# The codec's activations need about 0.4 GB per 64 frames of one line; this many
+# frames, summed over the lines of one call, fit beside the model and the caches.
+CODEC_FRAMES_PER_CALL = 512
+MAX_KEPT_REFERENCES = 32
+decoder = None  # built in the GPU task: it allocates the decode caches
+reference_codes = {}  # file digest -> codes [codebooks, frames] (numpy)
 
 
 def decode_audio(codes):
-    chunks = []
-    for start in range(0, codes.shape[1], 64):
-        end = min(start + 64, codes.shape[1])
+    """Waveforms of code tensors [codebooks, frames_i], decoded together.
+
+    The codec is causal, so the right padding of a shorter line does not reach it.
+    """
+    lengths = [line.shape[1] for line in codes]
+    padded = torch.zeros(
+        (len(codes), codes[0].shape[0], max(lengths)), dtype=torch.long, device="cuda:0"
+    )
+    for row, line in enumerate(codes):
+        padded[row, :, : lengths[row]] = line
+    chunks = [[] for _ in codes]
+    for start in range(0, max(lengths), 64):
+        end = min(start + 64, max(lengths))
         context_start = max(0, start - 320)
-        decoded = codec.from_indices(codes[None, :, context_start:end].contiguous())
+        rows = [row for row, length in enumerate(lengths) if length > start]
+        together = max(1, CODEC_FRAMES_PER_CALL // (end - context_start))
         offset = (start - context_start) * codec.frame_length
-        length = (end - start) * codec.frame_length
-        chunks.append(decoded[0, 0, offset : offset + length].float().cpu().numpy())
-        del decoded
-    return np.concatenate(chunks)
+        for first in range(0, len(rows), together):
+            part = rows[first : first + together]
+            decoded = codec.from_indices(padded[part, :, context_start:end].contiguous())
+            decoded = decoded[:, 0, offset:].float().cpu().numpy()
+            for wave, row in zip(decoded, part):
+                samples = (min(end, lengths[row]) - start) * codec.frame_length
+                chunks[row].append(wave[:samples])
+    return [np.concatenate(parts) for parts in chunks]
 
 
 def validate_texts(text, caption, transcripts):
@@ -122,7 +150,14 @@ def validate_texts(text, caption, transcripts):
             validate_drama3_text(value, name)
 
 
+def file_digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 def encode_reference(audio):
+    digest = file_digest(audio)
+    if digest in reference_codes:
+        return torch.from_numpy(reference_codes[digest])
     wave, sample_rate = sf.read(audio, dtype="float32", always_2d=True)
     if not len(wave) or len(wave) / sample_rate > 30 or not np.isfinite(wave).all():
         raise ValueError(
@@ -133,41 +168,134 @@ def encode_reference(audio):
         mono[None, None].to("cuda:0"),
         torch.tensor([len(mono)], device="cuda:0"),
     )
-    return codes[0, :, : int(lengths[0])].cpu().long()
+    reference_codes[digest] = codes[0, :, : int(lengths[0])].cpu().long().numpy()
+    return torch.from_numpy(reference_codes[digest])
 
 
-def generate_line(text, caption, transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seed):
-    """Generate one line; returns (waveform, finish_reason, frame_count)."""
-    user_text = (
-        f"<|speaker:0|> [{caption}] {text}" if caption.strip() else f"<|speaker:0|> {text}"
+def generate_lines(texts, caption, transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds):
+    """Generate the lines together.
+
+    Returns [(waveform, finish_reason, frame_count)] in input order and a timing profile.
+    """
+    global decoder
+    if decoder is None:
+        decoder = BatchedDrama3(model)
+    prompts = []
+    for text in texts:
+        user_text = (
+            f"<|speaker:0|> [{caption}] {text}" if caption.strip() else f"<|speaker:0|> {text}"
+        )
+        prompts.append(
+            build_drama3_prompt(
+                user_text,
+                model.tokenizer,
+                model.config,
+                prompt_texts=[f"<|speaker:0|> {t}" for t in transcripts],
+                prompt_tokens=prompt_tokens,
+            )
+        )
+    # Rows before the line's own turn: the same for every line and request that
+    # use these references. The prompt builder tokenizes each literal on its own.
+    own_rows = sum(
+        len(model.tokenizer.encode(literal).ids)
+        for literal in (user_text, DRAMA3_MESSAGE_END, DRAMA3_GENERATION_START)
     )
-    prompt = build_drama3_prompt(
-        user_text,
-        model.tokenizer,
-        model.config,
-        prompt_texts=[f"<|speaker:0|> {t}" for t in transcripts],
-        prompt_tokens=prompt_tokens,
+    # Lines decode together while their rows fit the caches; more lines, or longer
+    # ones, take several rounds.
+    together = decoder.lines_for(max(map(len, prompts)) + int(max_frames))
+    results, profile = [], {"rounds": 0}
+    for first in range(0, len(prompts), together):
+        lines, timings = decoder.generate(
+            prompts[first : first + together],
+            seeds[first : first + together],
+            max_new_tokens=int(max_frames),
+            temperature=float(temperature),
+            top_k=int(top_k),
+            top_p=float(top_p),
+            prefix_rows=len(prompts[-1]) - own_rows,
+        )
+        results += lines
+        profile["rounds"] += 1
+        for name, value in timings.items():
+            if name.endswith("_seconds") or name in ("steps", "captured_graphs"):
+                profile[name] = profile.get(name, 0) + value
+            else:
+                profile.setdefault(name, value)
+    for index, (frames, _) in enumerate(results):
+        if not len(frames):
+            raise ValueError(
+                f"No audio was generated for line {index + 1}. Seed: {seeds[index]}"
+            )
+    started = time.perf_counter()
+    waves = decode_audio(
+        [frames[:, 1:].T.contiguous().to("cuda:0") for frames, _ in results]
     )
-    torch.manual_seed(seed)
-    frames, reason = generate_drama3(
-        model,
-        prompt,
-        max_new_tokens=int(max_frames),
-        temperature=float(temperature),
-        top_p=float(top_p),
-        top_k=int(top_k),
-    )
-    if not len(frames):
-        raise ValueError(f"No audio was generated. Seed: {seed}")
-    codes = frames[:, 1:].T.contiguous().to("cuda:0")
-    wave = decode_audio(codes)
-    if not np.isfinite(wave).all():
+    profile["codec_seconds"] = time.perf_counter() - started
+    if not all(np.isfinite(wave).all() for wave in waves):
         raise ValueError("Generated audio contains non-finite values.")
-    return wave, reason, len(frames)
+    return [
+        (wave, reason, len(frames)) for wave, (frames, reason) in zip(waves, results)
+    ], profile
 
 
-@spaces.GPU(duration=120, size="large")
+@spaces.GPU(duration=lambda *args: args[-1], size="large")
 @torch.inference_mode()
+def gpu_task(
+    texts, caption, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
+):
+    """Returns generate_batch's result and the codes of the references it used.
+
+    ``allocation`` is the GPU time to reserve, in seconds.
+    """
+    reference_codes.update(known)
+    logger.info(
+        "Inference GPU: {} | backbone: {} | decoder: {} | codec: {}",
+        torch.cuda.get_device_name(0),
+        next(model.backbone.parameters()).device,
+        model.audio_decoder.device,
+        next(codec.parameters()).device,
+    )
+    audios, metrics = generate_batch(
+        texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
+        encode_reference=encode_reference,
+        synthesize=generate_lines,
+        sample_rate=codec.sample_rate,
+        synchronize=torch.cuda.synchronize,
+        device_name=torch.cuda.get_device_name(0),
+        draw_seed=lambda: secrets.randbelow(2**32),
+    )
+    digests = [file_digest(audio) for audio, _ in pairs]
+    return audios, metrics, {digest: reference_codes[digest] for digest in digests}
+
+
+def synthesize_gpu(texts, caption, temperature, top_p, top_k, max_frames, seed, pairs):
+    """Run the lines in one GPU task, handing it the references encoded before."""
+    started = time.perf_counter()
+    digests = [file_digest(audio) for audio, _ in pairs]
+    known = {d: reference_codes[d] for d in digests if d in reference_codes}
+    allocation = gpu_seconds(
+        texts,
+        int(max_frames),
+        [transcript for _, transcript in pairs],
+        sum(sf.info(audio).duration for audio, _ in pairs),
+    )
+    audios, metrics, codes = gpu_task(
+        texts, caption, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
+    )
+    for digest, value in codes.items():
+        reference_codes.pop(digest, None)  # most recently used last
+        reference_codes[digest] = value
+    while len(reference_codes) > MAX_KEPT_REFERENCES:
+        reference_codes.pop(next(iter(reference_codes)))
+    metrics["references_cached"] = len(known)
+    metrics["gpu_seconds_reserved"] = allocation
+    # Queueing, GPU allocation and process start, on top of gpu_task_seconds.
+    metrics["allocation_seconds"] = (
+        time.perf_counter() - started - metrics["gpu_task_seconds"]
+    )
+    return audios, metrics
+
+
 def synthesize(text, caption, temperature, top_p, top_k, max_frames, seed, *references):
     if not text or not text.strip():
         raise gr.Error("Please enter the text to synthesize.")
@@ -193,49 +321,23 @@ def synthesize(text, caption, temperature, top_p, top_k, max_frames, seed, *refe
         if audio:
             pairs.append((audio, transcript))
     caption = caption or ""
+    started = time.monotonic()
     try:
         validate_texts(text, caption, [t for _, t in pairs])
-    except ValueError as error:
-        raise gr.Error(str(error)) from error
-    started = time.monotonic()
-    logger.info(
-        "Inference GPU: {} | backbone: {} | decoder: {} | codec: {}",
-        torch.cuda.get_device_name(0),
-        next(model.backbone.parameters()).device,
-        model.audio_decoder.device,
-        next(codec.parameters()).device,
-    )
-    seed = secrets.randbelow(2**32) if seed == -1 else int(seed)
-    try:
-        prompt_tokens = [encode_reference(audio) for audio, _ in pairs]
-        wave, reason, _ = generate_line(
-            text, caption, [t for _, t in pairs], prompt_tokens,
-            temperature, top_p, top_k, max_frames, seed,
+        audios, metrics = synthesize_gpu(
+            [text], caption, temperature, top_p, top_k, int(max_frames), int(seed), pairs
         )
     except ValueError as error:
         raise gr.Error(str(error)) from error
+    item = metrics["items"][0]
     ending = (
         "Completed"
-        if reason == "eos"
+        if item["finish_reason"] == "eos"
         else "Generation limit reached (audio may be cut off)"
     )
     return (
-        (codec.sample_rate, wave),
-        f"Audio: {len(wave) / codec.sample_rate:.2f}s / Processing: {time.monotonic() - started:.1f}s / Seed: {seed} / {ending}",
-    )
-
-
-@spaces.GPU(duration=gpu_seconds, size="large")
-@torch.inference_mode()
-def synthesize_batch_gpu(texts, caption, temperature, top_p, top_k, max_frames, seed, pairs):
-    return generate_batch(
-        texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
-        encode_reference=encode_reference,
-        synthesize=generate_line,
-        sample_rate=codec.sample_rate,
-        synchronize=torch.cuda.synchronize,
-        device_name=torch.cuda.get_device_name(0),
-        draw_seed=lambda: secrets.randbelow(2**32),
+        (codec.sample_rate, audios[0]),
+        f"Audio: {item['audio_seconds']:.2f}s / Processing: {time.monotonic() - started:.1f}s / Seed: {item['seed']} / {ending}",
     )
 
 
@@ -292,7 +394,7 @@ with gr.Blocks(title="Drama 3 Japanese", delete_cache=(3600, 3600)) as demo:
         api_name="synthesize",
     )
 
-demo = attach_batch_api(demo, synthesize_batch_gpu, codec.sample_rate, validate_texts)
+demo = attach_batch_api(demo, synthesize_gpu, codec.sample_rate, validate_texts)
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=1, max_size=16).launch(
@@ -301,7 +403,8 @@ if __name__ == "__main__":
     logger.info("Starting GPU warmup")
     started = time.monotonic()
     try:
-        synthesize("こんにちは。", "", 1.0, 0.9, 30, 32, 42)
+        # Loads the model onto the GPU once and compiles the decode kernels to disk.
+        synthesize_gpu(["こんにちは。"] * 8, "", 1.0, 0.9, 30, 512, 42, [])
         logger.info("GPU warmup completed in {:.1f}s", time.monotonic() - started)
     except Exception:  # noqa: BLE001
         logger.exception(

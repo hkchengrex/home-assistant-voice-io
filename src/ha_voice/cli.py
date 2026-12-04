@@ -133,7 +133,7 @@ def _parser() -> argparse.ArgumentParser:
     drama_text.add_argument("--text", help="text spoken in one new clip")
     drama_text.add_argument(
         "--text-file", type=_project_path,
-        help="UTF-8 file with 1–8 non-empty lines, generated as one batch",
+        help="UTF-8 file with 1–32 non-empty lines, generated as one batch",
     )
     drama_text.add_argument(
         "--list-tags", action="store_true", help="print the documented inline tags and exit",
