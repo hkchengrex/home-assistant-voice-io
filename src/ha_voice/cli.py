@@ -25,6 +25,7 @@ from .matcher import (
     load_start_phrase_templates,
     load_templates,
 )
+from . import response_cli
 from .responses import VoiceResponsePlayer
 from .voice_mode import VoiceMode
 from .services import SystemdUserServiceManager
@@ -167,6 +168,8 @@ def _parser() -> argparse.ArgumentParser:
         "--confirm-upload", action="store_true",
         help="confirm that the reference voice may be uploaded to the Space",
     )
+
+    response_cli.add_parser(subparsers)
 
     studio = subparsers.add_parser("studio", help="open the local recording studio")
     studio.add_argument("--host", default="127.0.0.1")
@@ -720,6 +723,9 @@ def main(
     if args.subcommand == "drama-generate":
         _drama_generate(args)
         return
+
+    if args.subcommand == "responses":
+        raise SystemExit(response_cli.run(args))
 
     config = _load_app_config(config_path)
 
