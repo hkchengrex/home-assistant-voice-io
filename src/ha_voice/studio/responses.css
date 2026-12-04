@@ -34,6 +34,8 @@
 .heading-actions { display: flex; align-items: center; gap: 18px; }
 #notice { min-height: 22px; color: var(--ink-soft); margin: 10px 0 14px; }
 #notice[data-error=true] { color: var(--fail); }
+.toast { position: fixed; z-index: 20; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: min(640px, calc(100vw - 32px)); margin: 0; padding: 10px 16px; border-radius: 8px; background: var(--ink, #1d2330); color: white; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+.toast[data-error=true] { background: var(--fail); }
 .shortcut-help { border: 1px solid var(--line); border-radius: 6px; background: var(--paper); padding: 16px 20px; margin-bottom: 18px; }
 .shortcut-help h2 { font-size: 15px; margin-bottom: 8px; }
 .shortcut-help dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 22px; margin: 0; }
@@ -101,7 +103,10 @@
 .tag-palette p { margin: 2px 0 8px; font-size: 12px; }
 .palette-row { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: start; margin-bottom: 6px; }
 .palette-label { font: 600 11px/30px var(--utility); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); }
-.tag-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-buttons { display: flex; flex-wrap: wrap; gap: 6px; max-height: 148px; overflow-y: auto; padding: 1px 4px 1px 1px; }
+#sound-tags { max-height: 112px; }
+#tag-filter { width: 100%; margin: 0 0 8px; }
+.tag-empty { font-size: 12px; color: var(--ink-soft); line-height: 30px; }
 .tag-button { min-height: 30px !important; padding: 3px 9px; font-size: 13px; border-radius: 15px; border: 1px solid var(--line-dark); background: white; }
 .tag-button.tag-style { border-color: #8aa2e6; color: #20409e; }
 .tag-button.tag-sound { border-color: #ab95cf; color: var(--nonverbal); }

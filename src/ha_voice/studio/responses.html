@@ -19,6 +19,7 @@
       <div class="heading-actions"><button id="shortcuts-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="shortcut-help">Keyboard shortcuts</button><button id="refresh" class="secondary-button" type="button">Refresh</button></div>
     </div>
     <p id="notice" role="status" aria-live="polite">Loading your response workspace…</p>
+    <p id="toast" class="toast" aria-hidden="true" hidden></p>
     <section id="shortcut-help" class="shortcut-help" hidden aria-labelledby="shortcuts-title">
       <h2 id="shortcuts-title">Keyboard shortcuts for reviewing takes</h2>
       <dl>
@@ -66,6 +67,7 @@
           <div class="tag-palette" role="group" aria-labelledby="tag-title">
             <h3 id="tag-title">Inline tags</h3>
             <p class="muted">Click to insert at the cursor of the line you are writing or editing.</p>
+            <input id="tag-filter" type="search" placeholder="Find a tag" aria-label="Find a tag" autocomplete="off">
             <div class="palette-row"><span class="palette-label">Style</span><div id="style-tags" class="tag-buttons"></div></div>
             <div class="palette-row"><span class="palette-label">Sound</span><div id="sound-tags" class="tag-buttons"></div></div>
           </div>

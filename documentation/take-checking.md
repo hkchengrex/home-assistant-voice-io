@@ -26,7 +26,9 @@ Checking runs on your computer and sends no audio or text anywhere. The first ti
 the checker starts, it downloads the Whisper `large-v3` model (about 3 GB) from
 Hugging Face into its usual cache; later runs reuse it. The checker runs on the CPU with four threads by default. A
 CUDA GPU can be selected instead, but only explicitly: a broken CUDA installation can
-stop the process rather than report an error.
+stop the process rather than report an error. On CUDA the checker transcribes half a
+second of silence while loading, so missing cuBLAS or cuDNN libraries make it report
+itself unavailable (switch back to CPU) instead of failing or hanging on a take.
 
 If the extra or the model is missing, the checker reports itself as unavailable with
 the install command instead of checking.
@@ -84,7 +86,7 @@ so a cut-off word next to a filler is still reported as missing.
 | `silent` | fail | No speech in the take: no 150 ms in total louder than −50 dBFS, an empty transcript, or only a phrase Whisper invents for silence (ご視聴ありがとうございました…) while it also doubts there is speech. |
 | `frame_limit` | fail | Generation ran to the frame limit, so the take was cut off or kept talking. Raise the frame limit or shorten the line. |
 | `missing_start` | fail from 2 kana, warn for 1 | The beginning of the line was not heard. |
-| `missing_end` | fail from 2 kana, warn for 1 | The end of the line was not heard; the take may have stopped early. |
+| `missing_end` | fail from 2 kana, warn for 1 | The end of the line was not heard; the take may have stopped early. A take that stops right after its opening laugh counts here. |
 | `missing_middle` | fail for a gap of 3 kana or more, or when all missing kana reach 20 % of the line (at least 3); otherwise warn | Sounds inside the line were not heard. |
 | `extra` | fail when extra kana reach 25 % of the line (at least 4); otherwise warn | Whisper heard speech that is not in the line, such as a repeated phrase or a tag read aloud. |
 | `substitute` | warn | A different sound was heard in place: a mispronunciation, or a different reading of a kanji. |

@@ -100,7 +100,7 @@ def test_clean_take_passes(tmp_path):
     result = _run(tmp_path, "おはようございます。", "おはようございます。")
 
     assert result.status == "pass"
-    assert result.version == CHECKER_VERSION == "1"
+    assert result.version == CHECKER_VERSION == "2"
     assert result.issues == ()
     assert _diff(result) == [("equal", "おはようございます。", "おはようございます。")]
     assert result.expected_kana == result.heard_kana == "おはようございます"
@@ -200,6 +200,18 @@ def test_a_heard_laugh_does_not_anchor_the_start_or_end(tmp_path):
 
     result = _run(tmp_path, "わかりました、ふふ。", "わかり、ふふ。")
     assert _kinds(result) == [("missing_end", "fail")]
+
+
+def test_a_take_cut_after_its_leading_laugh_is_missing_the_end(tmp_path):
+    result = _run(tmp_path, "ふふ、明るくなりましたね。", "ふふ")
+    assert _kinds(result) == [("missing_end", "fail")]
+    assert result.issues[0].detail == "The end of the line is missing: あかるくなりましたね."
+
+    result = _run(tmp_path, "[くすくす笑い]ふふ、明るくなりましたね。", "ふっ")
+    assert ("missing_end", "fail") in _kinds(result)
+
+    # Only a trailing laugh heard: everything before it is missing.
+    assert _kinds(_run(tmp_path, "明るくなりましたね、ふふ。", "ふふ。")) == [("missing_start", "fail")]
 
 
 @pytest.mark.parametrize(("line", "heard", "lost"), [
@@ -512,8 +524,8 @@ def test_missing_tokenizer_raises_checker_unavailable(monkeypatch, tmp_path):
         take_check._tagger.cache_clear()
 
 
-def _fake_faster_whisper(monkeypatch, *, fail=False):
-    created = {}
+def _fake_faster_whisper(monkeypatch, *, fail=False, run_fail=False):
+    created = {"runs": 0}
 
     class WhisperModel:
         def __init__(self, model, **kwargs):
@@ -522,6 +534,9 @@ def _fake_faster_whisper(monkeypatch, *, fail=False):
             created.update(model=model, init=kwargs)
 
         def transcribe(self, audio, **kwargs):
+            created["runs"] += 1
+            if run_fail:
+                raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
             created.update(audio=audio, options=kwargs)
             segments = [SimpleNamespace(start=0.0, end=0.8, text="はい。", no_speech_prob=0.02,
                                         avg_logprob=-0.1)]
@@ -541,6 +556,7 @@ def test_whisper_transcriber_loads_now_on_cpu_with_fixed_decoding(monkeypatch):
     assert created["init"] == {"device": "cpu", "compute_type": "int8", "cpu_threads": 4,
                                "num_workers": 1}
     assert transcriber.name == "faster-whisper:large-v3:cpu:int8"
+    assert created["runs"] == 0  # no warm-up on CPU
     transcript = transcriber.transcribe(np.zeros(16_000, dtype=np.float32), 16_000)
     assert transcript == Transcript("はい。", (Segment(0.0, 0.8, "はい。", 0.02, -0.1),))
     assert created["options"] == {
@@ -555,6 +571,11 @@ def test_whisper_transcriber_cuda_is_opt_in_and_load_failures_are_unavailable(mo
     created = _fake_faster_whisper(monkeypatch)
     assert whisper_transcriber("cuda", cpu_threads=2).name == "faster-whisper:large-v3:cuda:float16"
     assert created["init"]["compute_type"] == "float16"
+    assert created["runs"] == 1  # warmed up at load, so a broken CUDA install fails here
+
+    _fake_faster_whisper(monkeypatch, run_fail=True)
+    with pytest.raises(CheckerUnavailable, match="cublas64_12.dll.*back to CPU"):
+        whisper_transcriber("cuda")
 
     _fake_faster_whisper(monkeypatch, fail=True)
     with pytest.raises(CheckerUnavailable, match="no CUDA driver"):

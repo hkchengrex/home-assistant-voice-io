@@ -60,6 +60,15 @@
   function notice(text, error = false) {
     $("notice").textContent = text;
     $("notice").dataset.error = String(error);
+    // The notice sits at the top of the page; repeat it near the bottom edge when it is scrolled away.
+    const toast = $("toast");
+    clearTimeout(ui.toastTimer);
+    const box = $("notice").getBoundingClientRect();
+    if (!text || (box.bottom > 0 && box.top < innerHeight)) { toast.hidden = true; return; }
+    toast.textContent = text;
+    toast.dataset.error = String(error);
+    toast.hidden = false;
+    ui.toastTimer = setTimeout(() => { toast.hidden = true; }, error ? 10000 : 5000);
   }
   function requestId() {
     if (crypto.randomUUID) return crypto.randomUUID().replaceAll("-", "");
@@ -412,6 +421,20 @@
         return node;
       }));
     }
+    filterPalette();
+  }
+  function filterPalette() {
+    const query = $("tag-filter").value.trim().toLowerCase();
+    for (const kind of ["style", "sound"]) {
+      const box = $(`${kind}-tags`);
+      let shown = 0;
+      for (const node of box.querySelectorAll(".tag-button")) {
+        node.hidden = Boolean(query) && !node.textContent.toLowerCase().includes(query);
+        if (!node.hidden) shown += 1;
+      }
+      box.querySelector(".tag-empty")?.remove();
+      if (!shown) box.append(h("span", {class: "tag-empty"}, query ? "No matching tag" : "None"));
+    }
   }
   function insertTag(tag) {
     let target = ui.lastTagTarget;
@@ -651,7 +674,13 @@
     const takes = data.candidates.filter(c => c.job_id === job.id);
     const count = state => takes.filter(c => c.check_state === state).length;
     const failed = takes.filter(c => checkStatus(c) === "fail");
-    return {takes, done: count("done"), queued: count("queued"), running: count("running"), error: count("error"), failed, replaceable: failed.filter(c => !c.replacement_id)};
+    const pending = beingReplaced();
+    return {takes, done: count("done"), queued: count("queued"), running: count("running"), error: count("error"), failed, replaceable: failed.filter(c => !c.replacement_id && !pending.has(c.id))};
+  }
+  // Takes that a queued or running job is already replacing (mirrors the core's check).
+  function beingReplaced() {
+    return new Set(data.jobs.filter(j => ["queued", "running"].includes(j.status))
+      .flatMap(j => (j.entries || []).slice(j.completed)).map(e => e.replaces).filter(Boolean));
   }
   function jobStatusText(job) {
     const progress = `${job.completed} of ${plural(job.total, "take")}`;
@@ -872,7 +901,7 @@
     const replaces = take.replaces ? byId(data.candidates, take.replaces) : null;
     const replacement = take.replacement_id ? byId(data.candidates, take.replacement_id) : null;
     const unavailable = take.check_state === "queued" && data.checker_status?.state === "unavailable";
-    const derived = [letter, takeNumber(take), differingControls(take, all), job && jobName(job), job?.status, replaces && takeNumber(replaces), replacement && takeNumber(replacement), unavailable, data.references.map(r => [r.id, r.name, r.archived])];
+    const derived = [letter, takeNumber(take), differingControls(take, all), job && jobName(job), job?.status, replaces && takeNumber(replaces), replacement && takeNumber(replacement), unavailable, beingReplaced().has(take.id), data.references.map(r => [r.id, r.name, r.archived])];
     const sig = JSON.stringify([take, derived, Boolean(ui.blind)]);
     const cached = cards.get(take.id);
     if (cached && cached.sig === sig) return cached.node;
@@ -1050,10 +1079,10 @@
         return generate({like_candidate_id: take.id, takes}, `${plural(takes, "take")} like ${name} queued`);
       }, {cls: "text-button", key: `like-${take.id}`, title: "Same controls as this take, new random seeds; uses the form's takes per line"}));
     }
-    if (!take.replacement_id && !take.published) {
+    if (!take.replacement_id && !take.published && !beingReplaced().has(take.id)) {
       add(actions, actionButton("Replace", () => {
         const controls = readControls();
-        return generate({controls, candidate_ids: [take.id]}, `Replacement for ${name} queued`);
+        return generate({controls, candidate_ids: [take.id]}, `Replacement for ${name} queued with the form's controls`);
       }, {cls: "text-button", key: `replace-${take.id}`, title: "Generate one new take of this line with the form's controls and a random seed"}));
     }
     add(card, actions);
@@ -1233,6 +1262,7 @@
     render();
   });
   $("new-phrase").addEventListener("input", () => showWarning($("new-phrase-warning"), tagProblems($("new-phrase").value)));
+  $("tag-filter").addEventListener("input", filterPalette);
   $("new-phrase-form").addEventListener("submit", event => {
     event.preventDefault();
     const submit = event.submitter || $("new-phrase-form").querySelector("button[type=submit]");

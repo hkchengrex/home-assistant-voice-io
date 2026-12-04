@@ -1160,7 +1160,9 @@ verdict: you still decide which takes to keep.</p>
 the checker starts, it downloads the Whisper <code>large-v3</code> model (about 3 GB) from
 Hugging Face into its usual cache; later runs reuse it. The checker runs on the CPU with four threads by default. A
 CUDA GPU can be selected instead, but only explicitly: a broken CUDA installation can
-stop the process rather than report an error.</p>
+stop the process rather than report an error. On CUDA the checker transcribes half a
+second of silence while loading, so missing cuBLAS or cuDNN libraries make it report
+itself unavailable (switch back to CPU) instead of failing or hanging on a take.</p>
 <p>If the extra or the model is missing, the checker reports itself as unavailable with
 the install command instead of checking.</p>
 <h2 id="status">Status</h2>
@@ -1247,7 +1249,7 @@ so a cut-off word next to a filler is still reported as missing.</p>
 <tr>
 <td><code>missing_end</code></td>
 <td>fail from 2 kana, warn for 1</td>
-<td>The end of the line was not heard; the take may have stopped early.</td>
+<td>The end of the line was not heard; the take may have stopped early. A take that stops right after its opening laugh counts here.</td>
 </tr>
 <tr>
 <td><code>missing_middle</code></td>

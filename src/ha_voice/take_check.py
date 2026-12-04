@@ -26,7 +26,7 @@ import numpy as np
 
 from .drama_generation import _INLINE_TAG, inline_tags, known_tags
 
-CHECKER_VERSION = "1"
+CHECKER_VERSION = "2"
 
 STATUSES = ("pass", "warn", "fail")
 SEVERITIES = ("info", "warn", "fail")
@@ -316,8 +316,28 @@ class _WhisperTranscriber:
             raise CheckerUnavailable(
                 f"Could not load faster-whisper {ASR_MODEL} on {device}: {exc}"
             ) from exc
+        if device == "cuda":
+            self._warm_up()
         self.name = f"faster-whisper:{ASR_MODEL}:{device}:{compute_type}"
         self._lock = threading.Lock()
+
+    def _warm_up(self) -> None:
+        # A CUDA install without cuBLAS/cuDNN loads the model but fails on the first
+        # transcription and can hang on the next; run one now so it fails at load.
+        try:
+            segments, _info = self._model.transcribe(
+                np.zeros(ASR_SAMPLE_RATE // 2, dtype=np.float32), language="ja", beam_size=1,
+                temperature=0.0, condition_on_previous_text=False, vad_filter=False,
+            )
+            for _segment in segments:
+                pass
+        except Exception as exc:
+            self._model = None
+            raise CheckerUnavailable(
+                f"faster-whisper {ASR_MODEL} loaded on CUDA but could not run ({exc}). "
+                "Switch the checker back to CPU, or install the CUDA 12 cuBLAS and cuDNN "
+                "libraries that CTranslate2 needs."
+            ) from exc
 
     def transcribe(self, samples: np.ndarray, sample_rate: int) -> Transcript:
         if sample_rate != ASR_SAMPLE_RATE:
@@ -1005,7 +1025,10 @@ class _Comparison:
                 at_start = matched[first] == 0
                 at_end = matched[-1] == matched[last + 1]
                 if at_start or at_end:
-                    where = "start" if at_start else "end"
+                    # No word was heard at all: if something (a laugh) was heard before
+                    # the gap, the take stopped early, so call it the end.
+                    heard_before = any(op != "del" for op, _, _ in steps[:first])
+                    where = "end" if at_end and (not at_start or heard_before) else "start"
                     severity = "fail" if count >= EDGE_MISSING_FAIL else "warn"
                     issue = Issue(f"missing_{where}", severity,
                                   f"The {where} of the line is missing: {lost}.",
