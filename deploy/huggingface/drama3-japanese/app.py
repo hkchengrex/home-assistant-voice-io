@@ -278,6 +278,7 @@ def synthesize_gpu(texts, caption, temperature, top_p, top_k, max_frames, seed, 
         int(max_frames),
         [transcript for _, transcript in pairs],
         sum(sf.info(audio).duration for audio, _ in pairs),
+        caption=caption,
     )
     audios, metrics, codes = gpu_task(
         texts, caption, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation

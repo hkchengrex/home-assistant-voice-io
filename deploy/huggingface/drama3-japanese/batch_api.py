@@ -87,15 +87,18 @@ def validate_request(texts, caption, temperature, top_p, top_k, max_frames, seed
     return texts, caption, pairs
 
 
-def gpu_seconds(texts, max_frames, transcripts=(), reference_seconds=0.0):
+def gpu_seconds(texts, max_frames, transcripts=(), reference_seconds=0.0, *, caption=""):
     """ZeroGPU allocation for a request: what it takes if every line runs to max_frames.
 
     Lines decode together in rounds; how many fit a round depends on the rows of
-    the longest prompt (estimated here from its text and reference audio) plus
-    max_frames. Raises ValueError when the request cannot finish within
+    the longest prompt (estimated here from its text, the caption every line
+    carries, and the references) plus max_frames. Raises ValueError when the request cannot finish within
     MAX_GPU_SECONDS.
     """
-    text_rows = 64 + 2 * (sum(map(len, transcripts)) + max(map(len, texts)))
+    # Each line's turn holds "[caption] " before its text.
+    caption_chars = len(caption) + 3 if caption.strip() else 0
+    line_chars = max(map(len, texts)) + caption_chars
+    text_rows = 64 + 2 * (sum(map(len, transcripts)) + line_chars)
     rows = text_rows + reference_seconds * FRAMES_PER_SECOND + max_frames
     layout = next((layout for layout in DECODE_LAYOUTS if rows <= layout[0]), None)
     if layout is None:
@@ -219,7 +222,10 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
                         raise ValueError("Use mono or stereo reference audio at up to 192 kHz")
                     reference_seconds += info.duration
                 # Refuse a request that cannot finish before acquiring the GPU.
-                gpu_seconds(texts, max_frames, [t for _, t in pairs], reference_seconds)
+                gpu_seconds(
+                    texts, max_frames, [t for _, t in pairs], reference_seconds,
+                    caption=caption,
+                )
                 if validate_texts is not None:
                     for text in texts:
                         validate_texts(text, caption, [t for _, t in pairs])

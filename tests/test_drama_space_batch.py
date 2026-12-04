@@ -64,6 +64,9 @@ def test_gpu_allocation_covers_every_line_running_to_the_frame_limit():
     transcripts, seconds = ["t" * 100] * 3, 60.0
     assert batch.gpu_seconds(["a"] * 16, 512, transcripts, seconds) > one_round
     assert batch.gpu_seconds(["a"] * 32, 512) <= batch.MAX_GPU_SECONDS
+    # Every line carries the caption, so a long one also costs rounds.
+    assert batch.gpu_seconds(["a"] * 16, 512, caption="c" * 300) > one_round
+    assert batch.gpu_seconds(["a"] * 16, 512, caption="   ") == one_round
     with pytest.raises(ValueError, match="send fewer lines or lower max_frames"):
         batch.gpu_seconds(["a"] * 32, 1024, transcripts, 90.0)
 
