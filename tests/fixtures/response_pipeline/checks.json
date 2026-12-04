@@ -1,0 +1,487 @@
+{
+  "pass": {
+    "version": "1",
+    "status": "pass",
+    "expected_text": "おはようございます。",
+    "heard_text": "おはようございます。",
+    "expected_kana": "おはようございます",
+    "heard_kana": "おはようございます",
+    "diff": [
+      {
+        "op": "equal",
+        "expected": "おはようございます。",
+        "heard": "おはようございます。",
+        "issue": null
+      }
+    ],
+    "issues": [],
+    "audio": {
+      "duration": 1.6,
+      "speech_start": 0.06,
+      "speech_end": 1.48,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "nonverbal": {
+    "version": "1",
+    "status": "pass",
+    "expected_text": "ふふ、いい天気ですね。",
+    "heard_text": "いい天気ですね。",
+    "expected_kana": "ふふいいてんきですね",
+    "heard_kana": "いいてんきですね",
+    "diff": [
+      {
+        "op": "nonverbal",
+        "expected": "ふふ、",
+        "heard": "",
+        "issue": 0
+      },
+      {
+        "op": "equal",
+        "expected": "いい天気ですね。",
+        "heard": "いい天気ですね。",
+        "issue": null
+      }
+    ],
+    "issues": [
+      {
+        "kind": "nonverbal_dropped",
+        "severity": "info",
+        "detail": "The laugh ふふ was not heard; listen to confirm.",
+        "expected_span": [
+          0,
+          2
+        ],
+        "heard_span": null,
+        "seconds": null
+      }
+    ],
+    "audio": {
+      "duration": 1.6,
+      "speech_start": 0.06,
+      "speech_end": 1.48,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "missing_end": {
+    "version": "1",
+    "status": "fail",
+    "expected_text": "はいはい、わかりました。",
+    "heard_text": "はいはい、わか",
+    "expected_kana": "はいはいわかりました",
+    "heard_kana": "はいはいわか",
+    "diff": [
+      {
+        "op": "equal",
+        "expected": "はいはい、",
+        "heard": "はいはい、",
+        "issue": null
+      },
+      {
+        "op": "missing",
+        "expected": "わかりました。",
+        "heard": "わか",
+        "issue": 0
+      }
+    ],
+    "issues": [
+      {
+        "kind": "missing_end",
+        "severity": "fail",
+        "detail": "The end of the line is missing: りました.",
+        "expected_span": [
+          6,
+          10
+        ],
+        "heard_span": null,
+        "seconds": [
+          0.0,
+          1.1
+        ]
+      }
+    ],
+    "audio": {
+      "duration": 1.2,
+      "speech_start": 0.06,
+      "speech_end": 1.08,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "missing_start": {
+    "version": "1",
+    "status": "fail",
+    "expected_text": "電気をつけますね。",
+    "heard_text": "つけますね。",
+    "expected_kana": "でんきをつけますね",
+    "heard_kana": "つけますね",
+    "diff": [
+      {
+        "op": "missing",
+        "expected": "電気を",
+        "heard": "",
+        "issue": 0
+      },
+      {
+        "op": "equal",
+        "expected": "つけますね。",
+        "heard": "つけますね。",
+        "issue": null
+      }
+    ],
+    "issues": [
+      {
+        "kind": "missing_start",
+        "severity": "fail",
+        "detail": "The start of the line is missing: でんきを.",
+        "expected_span": [
+          0,
+          4
+        ],
+        "heard_span": null,
+        "seconds": [
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "audio": {
+      "duration": 1.6,
+      "speech_start": 0.06,
+      "speech_end": 1.48,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "missing_middle": {
+    "version": "1",
+    "status": "warn",
+    "expected_text": "少し待ってくださいね。",
+    "heard_text": "少し待ってさいね。",
+    "expected_kana": "すこしまってくださいね",
+    "heard_kana": "すこしまってさいね",
+    "diff": [
+      {
+        "op": "equal",
+        "expected": "少し待って",
+        "heard": "少し待って",
+        "issue": null
+      },
+      {
+        "op": "missing",
+        "expected": "ください",
+        "heard": "さい",
+        "issue": 0
+      },
+      {
+        "op": "equal",
+        "expected": "ね。",
+        "heard": "ね。",
+        "issue": null
+      }
+    ],
+    "issues": [
+      {
+        "kind": "missing_middle",
+        "severity": "warn",
+        "detail": "Two sounds in the middle were not heard: くだ.",
+        "expected_span": [
+          6,
+          8
+        ],
+        "heard_span": null,
+        "seconds": [
+          0.0,
+          1.5
+        ]
+      }
+    ],
+    "audio": {
+      "duration": 1.6,
+      "speech_start": 0.06,
+      "speech_end": 1.48,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "substitute": {
+    "version": "1",
+    "status": "warn",
+    "expected_text": "おやすみなさい。",
+    "heard_text": "おやすみなさえ。",
+    "expected_kana": "おやすみなさい",
+    "heard_kana": "おやすみなさえ",
+    "diff": [
+      {
+        "op": "substitute",
+        "expected": "おやすみなさい。",
+        "heard": "おやすみなさえ。",
+        "issue": 0
+      }
+    ],
+    "issues": [
+      {
+        "kind": "substitute",
+        "severity": "warn",
+        "detail": "Heard え instead of い.",
+        "expected_span": [
+          6,
+          7
+        ],
+        "heard_span": [
+          6,
+          7
+        ],
+        "seconds": [
+          0.0,
+          1.2
+        ]
+      }
+    ],
+    "audio": {
+      "duration": 1.6,
+      "speech_start": 0.06,
+      "speech_end": 1.48,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "frame_limit": {
+    "version": "1",
+    "status": "fail",
+    "expected_text": "楽しかったですね。",
+    "heard_text": "楽しかったですね。楽しかったですね。",
+    "expected_kana": "たのしかったですね",
+    "heard_kana": "たのしかったですねたのしかったですね",
+    "diff": [
+      {
+        "op": "equal",
+        "expected": "楽しかったですね。",
+        "heard": "楽しかったですね。",
+        "issue": null
+      },
+      {
+        "op": "extra",
+        "expected": "",
+        "heard": "楽しかったですね。",
+        "issue": 1
+      }
+    ],
+    "issues": [
+      {
+        "kind": "frame_limit",
+        "severity": "fail",
+        "detail": "The take ran to the frame limit.",
+        "expected_span": null,
+        "heard_span": null,
+        "seconds": null
+      },
+      {
+        "kind": "extra",
+        "severity": "fail",
+        "detail": "Heard words that are not in the line: たのしかったですね.",
+        "expected_span": null,
+        "heard_span": [
+          9,
+          18
+        ],
+        "seconds": [
+          1.4,
+          23.7
+        ]
+      }
+    ],
+    "audio": {
+      "duration": 23.8,
+      "speech_start": 0.06,
+      "speech_end": 23.68,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "length"
+  },
+  "silent": {
+    "version": "1",
+    "status": "fail",
+    "expected_text": "ふふ、いい天気ですね。",
+    "heard_text": "",
+    "expected_kana": "ふふいいてんきですね",
+    "heard_kana": "",
+    "diff": [
+      {
+        "op": "missing",
+        "expected": "ふふ、いい天気ですね。",
+        "heard": "",
+        "issue": 0
+      }
+    ],
+    "issues": [
+      {
+        "kind": "silent",
+        "severity": "fail",
+        "detail": "No speech was found in the take.",
+        "expected_span": null,
+        "heard_span": null,
+        "seconds": null
+      }
+    ],
+    "audio": {
+      "duration": 0.9,
+      "speech_start": null,
+      "speech_end": null,
+      "peak_dbfs": -71.0,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.91,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "abrupt_end": {
+    "version": "1",
+    "status": "warn",
+    "expected_text": "電気をつけますね。",
+    "heard_text": "電気をつけますね。",
+    "expected_kana": "でんきをつけますね",
+    "heard_kana": "でんきをつけますね",
+    "diff": [
+      {
+        "op": "equal",
+        "expected": "電気をつけますね。",
+        "heard": "電気をつけますね。",
+        "issue": null
+      }
+    ],
+    "issues": [
+      {
+        "kind": "abrupt_end",
+        "severity": "warn",
+        "detail": "The audio stops while still loud; the last sound may be cut.",
+        "expected_span": null,
+        "heard_span": null,
+        "seconds": [
+          1.1,
+          1.2
+        ]
+      },
+      {
+        "kind": "long_silence",
+        "severity": "info",
+        "detail": "There is 1.4 s of silence in the middle.",
+        "expected_span": null,
+        "heard_span": null,
+        "seconds": [
+          0.4,
+          1.8
+        ]
+      }
+    ],
+    "audio": {
+      "duration": 2.3,
+      "speech_start": 0.06,
+      "speech_end": 2.18,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  },
+  "unknown_tag": {
+    "version": "1",
+    "status": "pass",
+    "expected_text": "内緒ですよ。",
+    "heard_text": "内緒ですよ。",
+    "expected_kana": "ないしょですよ",
+    "heard_kana": "ないしょですよ",
+    "diff": [
+      {
+        "op": "equal",
+        "expected": "内緒ですよ。",
+        "heard": "内緒ですよ。",
+        "issue": null
+      }
+    ],
+    "issues": [
+      {
+        "kind": "unknown_tag",
+        "severity": "info",
+        "detail": "[ささやくように] is not a documented tag and may be read aloud.",
+        "expected_span": null,
+        "heard_span": null,
+        "seconds": null
+      }
+    ],
+    "audio": {
+      "duration": 1.6,
+      "speech_start": 0.06,
+      "speech_end": 1.48,
+      "peak_dbfs": -2.8,
+      "end_dbfs": -55.0
+    },
+    "asr": {
+      "transcriber": "faster-whisper:large-v3:cpu:int8",
+      "seconds": 2.3,
+      "no_speech_prob": 0.02,
+      "avg_logprob": -0.2
+    },
+    "finish_reason": "eos"
+  }
+}

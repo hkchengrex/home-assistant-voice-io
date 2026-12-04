@@ -1,0 +1,1750 @@
+{
+  "version": 2,
+  "revision": 41,
+  "phrases": [
+    {
+      "id": "00000000000000000000000000000004",
+      "group": "welcome",
+      "text": "おはようございます。",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000005",
+      "group": "welcome",
+      "text": "ふふ、いい天気ですね。",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000006",
+      "group": "lights_on",
+      "text": "はいはい、わかりました。",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000007",
+      "group": "good_night",
+      "text": "[優しく]おやすみなさい。",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000008",
+      "group": "lights_on",
+      "text": "電気をつけますね。",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000009",
+      "group": "lights_on",
+      "text": "少し待ってくださいね。",
+      "archived": false
+    },
+    {
+      "id": "0000000000000000000000000000000a",
+      "group": "good_night",
+      "text": "[くすくす笑い]楽しかったですね。",
+      "archived": false
+    },
+    {
+      "id": "0000000000000000000000000000000b",
+      "group": "good_night",
+      "text": "[ささやくように]内緒ですよ。",
+      "archived": false
+    },
+    {
+      "id": "0000000000000000000000000000000c",
+      "group": "good_night",
+      "text": "Good night.",
+      "archived": true
+    }
+  ],
+  "references": [
+    {
+      "id": "00000000000000000000000000000001",
+      "name": "Calm voice",
+      "transcript": "これはテスト用の参照音声です。",
+      "seconds": 5.8,
+      "sample_rate": 24000,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000002",
+      "name": "Bright voice",
+      "transcript": "今日は朝からいい天気ですね。",
+      "seconds": 7.1,
+      "sample_rate": 24000,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "archived": false
+    },
+    {
+      "id": "00000000000000000000000000000003",
+      "name": "Old reference",
+      "transcript": "",
+      "seconds": 4.0,
+      "sample_rate": 24000,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "archived": true
+    }
+  ],
+  "controls": {
+    "reference_ids": [
+      "00000000000000000000000000000001"
+    ],
+    "caption": "落ち着いた優しい女性の声",
+    "temperature": 1.0,
+    "top_p": 0.9,
+    "top_k": 30,
+    "max_frames": 512,
+    "seed": -1,
+    "takes": 2
+  },
+  "checker": {
+    "device": "cpu"
+  },
+  "jobs": [
+    {
+      "id": "0000000000000000000000000000003f",
+      "request_id": "00000000000000000000000000000040",
+      "backend": "omnivoice",
+      "origin": "studio",
+      "controls": {
+        "speed": 1.0,
+        "guidance_scale": 2.0,
+        "inference_steps": 32,
+        "language": "English",
+        "instruct": "",
+        "duration": null,
+        "denoise": true,
+        "preprocess_prompt": true,
+        "postprocess_output": true,
+        "reference_text": ""
+      },
+      "entries": [
+        {
+          "entry_id": "00000000000000000000000000000041",
+          "phrase_id": "0000000000000000000000000000000c",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "Good night.",
+          "replaces": null
+        }
+      ],
+      "status": "completed",
+      "completed": 1,
+      "total": 1,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": null,
+      "finished_at": "2026-12-04T09:00:00+00:00",
+      "error": "",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": null,
+      "batch_size": 4,
+      "reference": {
+        "id": "00000000000000000000000000000003",
+        "seconds": 4.0,
+        "sample_rate": 24000,
+        "created_at": "2026-12-04T09:00:00+00:00"
+      }
+    },
+    {
+      "id": "00000000000000000000000000000017",
+      "request_id": "00000000000000000000000000000018",
+      "backend": "drama",
+      "origin": "cli",
+      "controls": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "entries": [
+        {
+          "entry_id": "0000000000000000000000000000000f",
+          "phrase_id": "00000000000000000000000000000004",
+          "group": "welcome",
+          "prefix": "welcome",
+          "text": "おはようございます。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000010",
+          "phrase_id": "00000000000000000000000000000004",
+          "group": "welcome",
+          "prefix": "welcome",
+          "text": "おはようございます。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000011",
+          "phrase_id": "00000000000000000000000000000005",
+          "group": "welcome",
+          "prefix": "welcome",
+          "text": "ふふ、いい天気ですね。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000012",
+          "phrase_id": "00000000000000000000000000000005",
+          "group": "welcome",
+          "prefix": "welcome",
+          "text": "ふふ、いい天気ですね。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000013",
+          "phrase_id": "00000000000000000000000000000006",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "はいはい、わかりました。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000014",
+          "phrase_id": "00000000000000000000000000000006",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "はいはい、わかりました。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000015",
+          "phrase_id": "00000000000000000000000000000008",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "電気をつけますね。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000016",
+          "phrase_id": "00000000000000000000000000000009",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "少し待ってくださいね。",
+          "replaces": null
+        }
+      ],
+      "status": "completed",
+      "completed": 8,
+      "total": 8,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": "2026-12-04T09:00:00+00:00",
+      "finished_at": "2026-12-04T09:00:00+00:00",
+      "error": "",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": null
+    },
+    {
+      "id": "00000000000000000000000000000026",
+      "request_id": "00000000000000000000000000000027",
+      "backend": "drama",
+      "origin": "studio",
+      "controls": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000002",
+            "transcript": "今日は朝からいい天気ですね。"
+          }
+        ],
+        "caption": "明るく元気な女性の声",
+        "temperature": 0.8,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "entries": [
+        {
+          "entry_id": "00000000000000000000000000000022",
+          "phrase_id": "00000000000000000000000000000006",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "はいはい、わかりました。",
+          "replaces": "0000000000000000000000000000001d"
+        },
+        {
+          "entry_id": "00000000000000000000000000000023",
+          "phrase_id": "00000000000000000000000000000007",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[優しく]おやすみなさい。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000024",
+          "phrase_id": "00000000000000000000000000000007",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[優しく]おやすみなさい。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000025",
+          "phrase_id": "0000000000000000000000000000000a",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[くすくす笑い]楽しかったですね。",
+          "replaces": null
+        }
+      ],
+      "status": "running",
+      "completed": 3,
+      "total": 4,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": "2026-12-04T09:00:00+00:00",
+      "finished_at": null,
+      "error": "",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": "0000000000000000000000000000000d"
+    },
+    {
+      "id": "0000000000000000000000000000002e",
+      "request_id": "0000000000000000000000000000002f",
+      "backend": "drama",
+      "origin": "cli",
+      "controls": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "entries": [
+        {
+          "entry_id": "0000000000000000000000000000002c",
+          "phrase_id": "0000000000000000000000000000000a",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[くすくす笑い]楽しかったですね。",
+          "replaces": null
+        },
+        {
+          "entry_id": "0000000000000000000000000000002d",
+          "phrase_id": "0000000000000000000000000000000b",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[ささやくように]内緒ですよ。",
+          "replaces": null
+        }
+      ],
+      "status": "queued",
+      "completed": 0,
+      "total": 2,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": null,
+      "finished_at": null,
+      "error": "",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": "0000000000000000000000000000000e"
+    },
+    {
+      "id": "00000000000000000000000000000033",
+      "request_id": "00000000000000000000000000000034",
+      "backend": "drama",
+      "origin": "cli",
+      "controls": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": 100
+      },
+      "entries": [
+        {
+          "entry_id": "00000000000000000000000000000030",
+          "phrase_id": "0000000000000000000000000000000a",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[くすくす笑い]楽しかったですね。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000031",
+          "phrase_id": "0000000000000000000000000000000b",
+          "group": "good_night",
+          "prefix": "good_night",
+          "text": "[ささやくように]内緒ですよ。",
+          "replaces": null
+        },
+        {
+          "entry_id": "00000000000000000000000000000032",
+          "phrase_id": "00000000000000000000000000000008",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "電気をつけますね。",
+          "replaces": null
+        }
+      ],
+      "status": "failed",
+      "completed": 2,
+      "total": 3,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": "2026-12-04T09:00:00+00:00",
+      "finished_at": "2026-12-04T09:00:00+00:00",
+      "error": "Drama request failed (AppError: GPU quota exceeded)",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": null
+    },
+    {
+      "id": "00000000000000000000000000000038",
+      "request_id": "00000000000000000000000000000039",
+      "backend": "drama",
+      "origin": "studio",
+      "controls": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "entries": [
+        {
+          "entry_id": "00000000000000000000000000000037",
+          "phrase_id": "00000000000000000000000000000008",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "電気をつけますね。",
+          "replaces": null
+        }
+      ],
+      "status": "cancelled",
+      "completed": 1,
+      "total": 1,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": "2026-12-04T09:00:00+00:00",
+      "finished_at": "2026-12-04T09:00:00+00:00",
+      "error": "",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": null
+    },
+    {
+      "id": "0000000000000000000000000000003d",
+      "request_id": "0000000000000000000000000000003e",
+      "backend": "drama",
+      "origin": "cli",
+      "controls": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000002",
+            "transcript": "今日は朝からいい天気ですね。"
+          }
+        ],
+        "caption": "明るく元気な女性の声",
+        "temperature": 0.8,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "entries": [
+        {
+          "entry_id": "0000000000000000000000000000003b",
+          "phrase_id": "00000000000000000000000000000009",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "少し待ってくださいね。",
+          "replaces": null
+        },
+        {
+          "entry_id": "0000000000000000000000000000003c",
+          "phrase_id": "00000000000000000000000000000009",
+          "group": "lights_on",
+          "prefix": "lights_on",
+          "text": "少し待ってくださいね。",
+          "replaces": null
+        }
+      ],
+      "status": "interrupted",
+      "completed": 0,
+      "total": 2,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "started_at": "2026-12-04T09:00:00+00:00",
+      "finished_at": "2026-12-04T09:00:00+00:00",
+      "error": "The process running this job stopped; retry it to continue.",
+      "cancel_requested": false,
+      "retried_by": null,
+      "owner": null
+    }
+  ],
+  "candidates": [
+    {
+      "id": "00000000000000000000000000000019",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000004",
+      "group": "welcome",
+      "prefix": "welcome",
+      "text": "おはようございます。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1000,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "kept",
+      "rejected_by": null,
+      "rating": 5,
+      "note": "Warm; best so far.",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "pass",
+        "expected_text": "おはようございます。",
+        "heard_text": "おはようございます。",
+        "expected_kana": "おはようございます",
+        "heard_kana": "おはようございます",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "おはようございます。",
+            "heard": "おはようございます。",
+            "issue": null
+          }
+        ],
+        "issues": [],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000001a",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000004",
+      "group": "welcome",
+      "prefix": "welcome",
+      "text": "おはようございます。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1001,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": 3,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "pass",
+        "expected_text": "おはようございます。",
+        "heard_text": "おはようございます。",
+        "expected_kana": "おはようございます",
+        "heard_kana": "おはようございます",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "おはようございます。",
+            "heard": "おはようございます。",
+            "issue": null
+          }
+        ],
+        "issues": [],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000001b",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000005",
+      "group": "welcome",
+      "prefix": "welcome",
+      "text": "ふふ、いい天気ですね。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1002,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "pass",
+        "expected_text": "ふふ、いい天気ですね。",
+        "heard_text": "いい天気ですね。",
+        "expected_kana": "ふふいいてんきですね",
+        "heard_kana": "いいてんきですね",
+        "diff": [
+          {
+            "op": "nonverbal",
+            "expected": "ふふ、",
+            "heard": "",
+            "issue": 0
+          },
+          {
+            "op": "equal",
+            "expected": "いい天気ですね。",
+            "heard": "いい天気ですね。",
+            "issue": null
+          }
+        ],
+        "issues": [
+          {
+            "kind": "nonverbal_dropped",
+            "severity": "info",
+            "detail": "The laugh ふふ was not heard; listen to confirm.",
+            "expected_span": [
+              0,
+              2
+            ],
+            "heard_span": null,
+            "seconds": null
+          }
+        ],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000001c",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000005",
+      "group": "welcome",
+      "prefix": "welcome",
+      "text": "ふふ、いい天気ですね。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1003,
+        "finish_reason": "eos",
+        "frames": 19,
+        "audio_seconds": 0.9,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 0.85,
+      "processed": false,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "fail",
+        "expected_text": "ふふ、いい天気ですね。",
+        "heard_text": "",
+        "expected_kana": "ふふいいてんきですね",
+        "heard_kana": "",
+        "diff": [
+          {
+            "op": "missing",
+            "expected": "ふふ、いい天気ですね。",
+            "heard": "",
+            "issue": 0
+          }
+        ],
+        "issues": [
+          {
+            "kind": "silent",
+            "severity": "fail",
+            "detail": "No speech was found in the take.",
+            "expected_span": null,
+            "heard_span": null,
+            "seconds": null
+          }
+        ],
+        "audio": {
+          "duration": 0.9,
+          "speech_start": null,
+          "speech_end": null,
+          "peak_dbfs": -71.0,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.91,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000001d",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000006",
+      "group": "lights_on",
+      "prefix": "lights_on",
+      "text": "はいはい、わかりました。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1004,
+        "finish_reason": "eos",
+        "frames": 26,
+        "audio_seconds": 1.2,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.15,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "rejected",
+      "rejected_by": "user",
+      "rating": null,
+      "note": "Cuts off; try a calmer caption.",
+      "replaces": null,
+      "replacement_id": "00000000000000000000000000000028",
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "fail",
+        "expected_text": "はいはい、わかりました。",
+        "heard_text": "はいはい、わか",
+        "expected_kana": "はいはいわかりました",
+        "heard_kana": "はいはいわか",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "はいはい、",
+            "heard": "はいはい、",
+            "issue": null
+          },
+          {
+            "op": "missing",
+            "expected": "わかりました。",
+            "heard": "わか",
+            "issue": 0
+          }
+        ],
+        "issues": [
+          {
+            "kind": "missing_end",
+            "severity": "fail",
+            "detail": "The end of the line is missing: りました.",
+            "expected_span": [
+              6,
+              10
+            ],
+            "heard_span": null,
+            "seconds": [
+              0.0,
+              1.1
+            ]
+          }
+        ],
+        "audio": {
+          "duration": 1.2,
+          "speech_start": 0.06,
+          "speech_end": 1.08,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000001e",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000006",
+      "group": "lights_on",
+      "prefix": "lights_on",
+      "text": "はいはい、わかりました。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1005,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "queued",
+      "check": {
+        "version": "1",
+        "status": "pass",
+        "expected_text": "おはようございます。",
+        "heard_text": "おはようございます。",
+        "expected_kana": "おはようございます",
+        "heard_kana": "おはようございます",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "おはようございます。",
+            "heard": "おはようございます。",
+            "issue": null
+          }
+        ],
+        "issues": [],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": "0000000000000000000000000000001f",
+      "check_owner": null
+    },
+    {
+      "id": "00000000000000000000000000000020",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000008",
+      "group": "lights_on",
+      "prefix": "lights_on",
+      "text": "電気をつけますね。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1006,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "fail",
+        "expected_text": "電気をつけますね。",
+        "heard_text": "つけますね。",
+        "expected_kana": "でんきをつけますね",
+        "heard_kana": "つけますね",
+        "diff": [
+          {
+            "op": "missing",
+            "expected": "電気を",
+            "heard": "",
+            "issue": 0
+          },
+          {
+            "op": "equal",
+            "expected": "つけますね。",
+            "heard": "つけますね。",
+            "issue": null
+          }
+        ],
+        "issues": [
+          {
+            "kind": "missing_start",
+            "severity": "fail",
+            "detail": "The start of the line is missing: でんきを.",
+            "expected_span": [
+              0,
+              4
+            ],
+            "heard_span": null,
+            "seconds": [
+              0.0,
+              1.0
+            ]
+          }
+        ],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "00000000000000000000000000000021",
+      "job_id": "00000000000000000000000000000017",
+      "phrase_id": "00000000000000000000000000000009",
+      "group": "lights_on",
+      "prefix": "lights_on",
+      "text": "少し待ってくださいね。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1007,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "warn",
+        "expected_text": "少し待ってくださいね。",
+        "heard_text": "少し待ってさいね。",
+        "expected_kana": "すこしまってくださいね",
+        "heard_kana": "すこしまってさいね",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "少し待って",
+            "heard": "少し待って",
+            "issue": null
+          },
+          {
+            "op": "missing",
+            "expected": "ください",
+            "heard": "さい",
+            "issue": 0
+          },
+          {
+            "op": "equal",
+            "expected": "ね。",
+            "heard": "ね。",
+            "issue": null
+          }
+        ],
+        "issues": [
+          {
+            "kind": "missing_middle",
+            "severity": "warn",
+            "detail": "Two sounds in the middle were not heard: くだ.",
+            "expected_span": [
+              6,
+              8
+            ],
+            "heard_span": null,
+            "seconds": [
+              0.0,
+              1.5
+            ]
+          }
+        ],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "00000000000000000000000000000028",
+      "job_id": "00000000000000000000000000000026",
+      "phrase_id": "00000000000000000000000000000006",
+      "group": "lights_on",
+      "prefix": "lights_on",
+      "text": "はいはい、わかりました。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000002",
+            "transcript": "今日は朝からいい天気ですね。"
+          }
+        ],
+        "caption": "明るく元気な女性の声",
+        "temperature": 0.8,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1008,
+        "finish_reason": "eos",
+        "frames": 39,
+        "audio_seconds": 1.8,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.75,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": "0000000000000000000000000000001d",
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "running",
+      "check": null,
+      "check_error": "",
+      "check_token": "00000000000000000000000000000029",
+      "check_owner": "0000000000000000000000000000000d"
+    },
+    {
+      "id": "0000000000000000000000000000002a",
+      "job_id": "00000000000000000000000000000026",
+      "phrase_id": "00000000000000000000000000000007",
+      "group": "good_night",
+      "prefix": "good_night",
+      "text": "[優しく]おやすみなさい。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000002",
+            "transcript": "今日は朝からいい天気ですね。"
+          }
+        ],
+        "caption": "明るく元気な女性の声",
+        "temperature": 0.8,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1009,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": 2,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "warn",
+        "expected_text": "おやすみなさい。",
+        "heard_text": "おやすみなさえ。",
+        "expected_kana": "おやすみなさい",
+        "heard_kana": "おやすみなさえ",
+        "diff": [
+          {
+            "op": "substitute",
+            "expected": "おやすみなさい。",
+            "heard": "おやすみなさえ。",
+            "issue": 0
+          }
+        ],
+        "issues": [
+          {
+            "kind": "substitute",
+            "severity": "warn",
+            "detail": "Heard え instead of い.",
+            "expected_span": [
+              6,
+              7
+            ],
+            "heard_span": [
+              6,
+              7
+            ],
+            "seconds": [
+              0.0,
+              1.2
+            ]
+          }
+        ],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000002b",
+      "job_id": "00000000000000000000000000000026",
+      "phrase_id": "00000000000000000000000000000007",
+      "group": "good_night",
+      "prefix": "good_night",
+      "text": "[優しく]おやすみなさい。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000002",
+            "transcript": "今日は朝からいい天気ですね。"
+          }
+        ],
+        "caption": "明るく元気な女性の声",
+        "temperature": 0.8,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1010,
+        "finish_reason": "eos",
+        "frames": 39,
+        "audio_seconds": 1.8,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.75,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "error",
+      "check": null,
+      "check_error": "Could not read the take: the file is truncated.",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "00000000000000000000000000000035",
+      "job_id": "00000000000000000000000000000033",
+      "phrase_id": "0000000000000000000000000000000a",
+      "group": "good_night",
+      "prefix": "good_night",
+      "text": "[くすくす笑い]楽しかったですね。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": 100
+      },
+      "generation": {
+        "seed": 1011,
+        "finish_reason": "length",
+        "frames": 512,
+        "audio_seconds": 23.8,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 23.75,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "fail",
+        "expected_text": "楽しかったですね。",
+        "heard_text": "楽しかったですね。楽しかったですね。",
+        "expected_kana": "たのしかったですね",
+        "heard_kana": "たのしかったですねたのしかったですね",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "楽しかったですね。",
+            "heard": "楽しかったですね。",
+            "issue": null
+          },
+          {
+            "op": "extra",
+            "expected": "",
+            "heard": "楽しかったですね。",
+            "issue": 1
+          }
+        ],
+        "issues": [
+          {
+            "kind": "frame_limit",
+            "severity": "fail",
+            "detail": "The take ran to the frame limit.",
+            "expected_span": null,
+            "heard_span": null,
+            "seconds": null
+          },
+          {
+            "kind": "extra",
+            "severity": "fail",
+            "detail": "Heard words that are not in the line: たのしかったですね.",
+            "expected_span": null,
+            "heard_span": [
+              9,
+              18
+            ],
+            "seconds": [
+              1.4,
+              23.7
+            ]
+          }
+        ],
+        "audio": {
+          "duration": 23.8,
+          "speech_start": 0.06,
+          "speech_end": 23.68,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "length"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "00000000000000000000000000000036",
+      "job_id": "00000000000000000000000000000033",
+      "phrase_id": "0000000000000000000000000000000b",
+      "group": "good_night",
+      "prefix": "good_night",
+      "text": "[ささやくように]内緒ですよ。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": 100
+      },
+      "generation": {
+        "seed": 1012,
+        "finish_reason": "eos",
+        "frames": 34,
+        "audio_seconds": 1.6,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 1.55,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "pass",
+        "expected_text": "内緒ですよ。",
+        "heard_text": "内緒ですよ。",
+        "expected_kana": "ないしょですよ",
+        "heard_kana": "ないしょですよ",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "内緒ですよ。",
+            "heard": "内緒ですよ。",
+            "issue": null
+          }
+        ],
+        "issues": [
+          {
+            "kind": "unknown_tag",
+            "severity": "info",
+            "detail": "[ささやくように] is not a documented tag and may be read aloud.",
+            "expected_span": null,
+            "heard_span": null,
+            "seconds": null
+          }
+        ],
+        "audio": {
+          "duration": 1.6,
+          "speech_start": 0.06,
+          "speech_end": 1.48,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "0000000000000000000000000000003a",
+      "job_id": "00000000000000000000000000000038",
+      "phrase_id": "00000000000000000000000000000008",
+      "group": "lights_on",
+      "prefix": "lights_on",
+      "text": "電気をつけますね。",
+      "backend": "drama",
+      "settings": {
+        "references": [
+          {
+            "id": "00000000000000000000000000000001",
+            "transcript": "これはテスト用の参照音声です。"
+          }
+        ],
+        "caption": "落ち着いた優しい女性の声",
+        "temperature": 1.0,
+        "top_p": 0.9,
+        "top_k": 30,
+        "max_frames": 512,
+        "seed": -1
+      },
+      "generation": {
+        "seed": 1013,
+        "finish_reason": "eos",
+        "frames": 50,
+        "audio_seconds": 2.3,
+        "space": "hkchengrex/Drama-3-Japanese"
+      },
+      "seconds": 2.25,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "pending",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": false,
+      "published_file": null,
+      "published_sha256": null,
+      "check_state": "done",
+      "check": {
+        "version": "1",
+        "status": "warn",
+        "expected_text": "電気をつけますね。",
+        "heard_text": "電気をつけますね。",
+        "expected_kana": "でんきをつけますね",
+        "heard_kana": "でんきをつけますね",
+        "diff": [
+          {
+            "op": "equal",
+            "expected": "電気をつけますね。",
+            "heard": "電気をつけますね。",
+            "issue": null
+          }
+        ],
+        "issues": [
+          {
+            "kind": "abrupt_end",
+            "severity": "warn",
+            "detail": "The audio stops while still loud; the last sound may be cut.",
+            "expected_span": null,
+            "heard_span": null,
+            "seconds": [
+              1.1,
+              1.2
+            ]
+          },
+          {
+            "kind": "long_silence",
+            "severity": "info",
+            "detail": "There is 1.4 s of silence in the middle.",
+            "expected_span": null,
+            "heard_span": null,
+            "seconds": [
+              0.4,
+              1.8
+            ]
+          }
+        ],
+        "audio": {
+          "duration": 2.3,
+          "speech_start": 0.06,
+          "speech_end": 2.18,
+          "peak_dbfs": -2.8,
+          "end_dbfs": -55.0
+        },
+        "asr": {
+          "transcriber": "faster-whisper:large-v3:cpu:int8",
+          "seconds": 2.3,
+          "no_speech_prob": 0.02,
+          "avg_logprob": -0.2
+        },
+        "finish_reason": "eos"
+      },
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null
+    },
+    {
+      "id": "00000000000000000000000000000042",
+      "job_id": "0000000000000000000000000000003f",
+      "phrase_id": "0000000000000000000000000000000c",
+      "group": "good_night",
+      "prefix": "good_night",
+      "text": "Good night.",
+      "backend": "omnivoice",
+      "settings": {
+        "speed": 1.0,
+        "guidance_scale": 2.0,
+        "inference_steps": 32,
+        "language": "English",
+        "instruct": "",
+        "duration": null,
+        "denoise": true,
+        "preprocess_prompt": true,
+        "postprocess_output": true,
+        "reference_text": ""
+      },
+      "generation": null,
+      "seconds": 1.2,
+      "processed": true,
+      "created_at": "2026-12-04T09:00:00+00:00",
+      "status": "kept",
+      "rejected_by": null,
+      "rating": null,
+      "note": "",
+      "replaces": null,
+      "replacement_id": null,
+      "published": true,
+      "published_file": "good_night_studio_00000000000000000000000000000042.wav",
+      "published_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "check_state": "skipped",
+      "check": null,
+      "check_error": "",
+      "check_token": null,
+      "check_owner": null,
+      "reference_id": "00000000000000000000000000000003"
+    }
+  ],
+  "omnivoice_settings": {
+    "speed": 1.0,
+    "guidance_scale": 2.0,
+    "inference_steps": 32,
+    "language": "English",
+    "instruct": "",
+    "duration": null,
+    "denoise": true,
+    "preprocess_prompt": true,
+    "postprocess_output": true,
+    "reference_text": ""
+  }
+}
