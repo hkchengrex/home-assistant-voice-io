@@ -1,105 +1,175 @@
-# Response generation Studio
+# Response Studio
 
-Use **Response generation** in the local Studio to write replies, generate alternatives,
-and choose which takes enter playback. This is separate from command-recognition training.
+Use **Response generation** in the local Studio to write reply lines, generate takes
+with the [Drama 3 Japanese Space](response-generation.md), read the automatic check of
+every take, and choose which takes enter playback. This is separate from
+command-recognition training.
 
-Install the optional client from the repository checkout:
+An agent can do the same work from the command line with `voice-io responses …`
+([agent guide](response-agents.md)) on the same workspace while Studio is open; the
+workspace is the hand-off between the two. Agents never publish: publishing to
+playback is done only here.
+
+## Start Studio
+
+Install the optional clients from the repository checkout. The `check` extra adds the
+local take checker (faster-whisper and a Japanese tokenizer); Studio starts and
+generates without it, but then takes stay unchecked.
 
 ```shell
-python -m pip install -e ".[capture,voice-clone]"
+python -m pip install -e ".[capture,voice-clone,check]"
 voice-io --config voice-data/commands.toml --recordings voice-data/recordings studio
 ```
 
-Open `http://127.0.0.1:8765/responses`. The interface works on Windows, macOS, and Linux.
-The generation page does not require a microphone. Keep Studio on its default loopback
-address; it is a local tool, not an authenticated public web service.
+Open `http://127.0.0.1:8765/responses`. The page does not need a microphone. Keep
+Studio on its default loopback address; it is a local tool, not an authenticated web
+service.
 
-## Example replies
+!!! warning "References and lines are uploaded"
+    Generating sends the selected reference recordings, their transcripts, the
+    caption and the lines to the Hugging Face Space. Use a voice only with the
+    speaker's permission. Saving a reference stays local; checking is local.
 
-A new workspace starts with these editable examples. Commands sharing a response group
-share its reply list. Wake acknowledgements and event responses also have examples.
+## Lines
 
-| Example command or event | Response group | Reply phrases |
+Choose a response group, then add or edit lines. A new workspace starts with no lines.
+Commands sharing a response group share its lines. Adding a line whose exact text is
+already active in the group reuses it.
+
+Lines may carry inline delivery tags in square brackets, such as `[優しく]` (a style)
+or `[くすくす笑い]` (a sound). The tag palette lists the documented tags; Studio
+warns about a tag it does not know, because the model may read it aloud. Tags cannot
+be nested, and a line needs words besides its tags. Lines are 1–300 characters.
+
+**Archive** hides a line from generation without deleting its takes; **Show archived**
+lets you restore it. Editing a line never relabels old audio: each take keeps the text
+it was generated with.
+
+## References
+
+Use up to three references per run from the workspace's reference library. Each is a
+recording of the target speaker with its **exact transcript** (at most 300 characters);
+a reference without a transcript is listed but cannot be used until you add one.
+
+Upload 1–20 seconds, at most 10 MB: WAV (including 24-bit, 32-bit and floating
+point), MP3, M4A/AAC, FLAC, OGG, WebM or AIFF. Studio converts it locally to mono
+24 kHz 16-bit WAV with PyAV (part of the `voice-clone` extra) without trimming it; the
+preview and the uploaded reference are the same file. An invalid upload changes
+nothing. Rename, re-transcribe, play or archive references at any time; archiving a
+reference removes it from the form.
+
+## Controls
+
+Every control applies to one run and is stored with each take, so any take's
+controls can be reused exactly. There are no presets.
+
+| Control | Range | Notes |
 | --- | --- | --- |
-| Wake phrase | `start` | Yes? · I'm listening. · Go ahead. · How can I help? |
-| Welcome event | `welcome` | Welcome home. · Good to see you. · Welcome back. · Make yourself comfortable. |
-| Morning event | `morning` | Good morning. · Morning! · Have a good day. · Ready for a new day? |
-| `lights_on`, `day_routine` | `lights_on` | Done. · Lights on. · The lights are on. · There you go. |
-| `lights_off` | `lights_off` | Done. · Lights off. · The lights are off. · All switched off. |
-| `good_night` | `good_night` | Good night. · Sleep well. · Sweet dreams. · Rest well. See you tomorrow. |
-| `byebye`, `byebye_native` | `bye` | Bye! · See you later. · Take care. · Have a good one. |
-| `nothing` | `nothing` | Okay. · No problem. · All right. · Let me know if you need anything. |
+| References | 0–3, in order | Sent in the order chosen, each with its transcript |
+| Caption | ≤ 300 characters, no square brackets | Describes the voice and delivery for every line in the run |
+| Temperature | greater than 0, at most 2 | Default 1.0 |
+| Top-p | greater than 0, at most 1 | Default 0.9 |
+| Top-k | 1–100 | Default 30 |
+| Max frames | 1–1024 | Per line; one frame is 2048/44100 s (512 ≈ 24 s). A take that reaches it is cut off |
+| Seed | −1 (random) or 0–4294967295 | A fixed seed S gives the n-th take of the run (from 0) seed S + n |
+| Takes | 1–8 per selected line | |
 
-Choose a response group, then add or edit phrases. **Archive** hides a phrase from generation
-without deleting its takes; **Show archived** lets you restore it. Custom groups without bundled
-examples start empty. Editing text never relabels old audio: each take retains its original text.
+Studio remembers the form between visits; the command line never reads or changes it.
 
-## Generate and compare
+## Generate
 
-1. Save a reference recording: 1–20 seconds, at most 10 MB. WAV (including 24-bit,
-   32-bit, and floating-point), MP3, M4A/AAC, FLAC, OGG, WebM, and AIFF are supported.
-   Studio converts it locally to mono, 24 kHz, 16-bit PCM WAV; no manual conversion
-   is needed. Conversion preserves timing and does not trim the recording.
-   Enter its exact transcript, or leave the transcript empty for automatic transcription.
-2. Set the voice controls and check the permission box. Saving a reference stays local;
-   generating sends that recording and the selected text to the OmniVoice Hugging Face Space.
-3. Select one or more phrases and choose **Takes per phrase** (1–8). For example, three
-   phrases with four takes each produce twelve candidates.
-4. Choose **Generate selected phrases**. Each job supports up to 64 takes. Studio splits it
-   into requests of at most eight clips and 1200 characters, using the selected GPU batch size.
-5. Play each take, then **Keep** or **Reject** it. Select several takes for bulk review.
-   Pause any live listener before playing previews near its microphone.
-6. **Regenerate** a rejected take, or select several and choose **Regenerate rejected**.
-   Each gets one new draft using its original text and your current settings/reference.
-   The rejected audio stays available for comparison. Reject a replacement to try again.
-7. **Publish kept takes** adds all kept, unpublished takes in the current group to playback.
-   Use **Remove from playback** to undo publication; the draft and a local backup remain.
+Select lines, set the controls, confirm the upload and choose **Generate**. A job
+holds 1–32 lines and at most 64 takes. Studio sends it to the Space in calls of up to
+16 lines, as many as fit the Space's GPU time budget: long references and a high max
+frames mean fewer lines per call. Each take is saved twice: the Space's WAV exactly as
+received (44.1 kHz, for the checker) and a playback copy whose leading silence is
+trimmed and whose level is normalized. A near-silent take that cannot be normalized is
+kept as it is and marked unprocessed; its check calls it silent.
 
-Pending and rejected takes never enter playback. Existing response clips are not replaced.
-The player can choose among existing clips and your newly published takes. A managed listener
-is refreshed after publication; otherwise restart the listener yourself.
+One job runs at a time per workspace, because the Space runs one call at a time and
+its quota is shared. Further jobs wait in the order they were created, whichever
+process queued them, and the page says when your job waits behind an agent's run (or
+the other way round). **Cancel** stops a queued job at once, or a running job after
+the call in flight; the takes already received are kept.
 
-Reference conversion uses PyAV, included in the `voice-clone` extra. Its wheels
-bundle the audio codecs on supported Windows, macOS, and Linux systems; a separate
-FFmpeg executable is not required. The converter accepts one audio track with up
-to eight channels, at 8–384 kHz. Invalid or over-limit uploads leave the previous
-reference unchanged. The saved preview and the reference sent for generation are
-the same converted WAV. This does not change the recognition recording format.
+If a job fails or is interrupted, its finished takes stay. **Retry** generates only
+the unfinished lines, with the same controls (a fixed seed continues where it stopped).
+Nothing is ever retried or re-rolled automatically, so quota is spent only when you or
+an agent asks.
 
-## Voice controls
+## Checking
 
-| Control | Range or behavior |
-| --- | --- |
-| Speed | 0.5–1.5; 1 is normal |
-| CFG scale | 0–4; guidance strength, default 2 |
-| Inference steps | 4–64; fewer steps generally reduce generation time |
-| Language | Auto, or an OmniVoice-supported language |
-| Voice direction | Optional voice attributes passed to OmniVoice |
-| Fixed duration | Empty for automatic timing, or up to 15 seconds per clip; overrides speed |
-| Denoise | Request denoising from the Space |
-| Preprocess reference | Request reference preprocessing |
-| Postprocess output | Request model output postprocessing |
-| GPU batch size | 1–8, default 4; lower it if GPU memory is insufficient |
+Every Drama take is checked locally, oldest first: faster-whisper large-v3 transcribes
+the raw take, the transcript is compared with the line in kana, and the audio is
+checked for silence, clipping, an abrupt end, long pauses and the frame limit. A take
+gets **pass**, **warn** or **fail**, a word-level diff of what was heard against the
+line, and the issues located in the line. Differences in laughs, sighs and fillers are
+shown separately and do not fail a take. See [how checking works](take-checking.md).
 
-OmniVoice currently exposes one CFG guidance scale for cloning. Each take shows its saved
-parameters so you can compare runs. Studio also normalizes generated WAVs for the local
-response player. **Save voice settings** saves controls without generating anything.
+The model is downloaded on first use and runs on the CPU by default; choose **cuda**
+in the checker settings to use a GPU. **Recheck** queues a take again (its last result
+stays visible until the new one replaces it); upgraded OmniVoice takes can be
+rechecked too. The checker status shows whether it is loading, checking, idle or
+unavailable; without the `check` extra it says how to install it, and takes wait as
+**queued** until a process that can check picks them up.
 
-Generation is not guaranteed to improve with higher CFG or more steps; compare a few short
-replies. [Authentication and batch performance](response-generation.md#authentication)
-are the same as for the command-line client. Credentials stay on the server and are not
-entered into or returned by this UI.
+## Replace failed takes
 
-## Jobs, storage, and recovery
+**Replace failed takes** on a job creates a new job with one take per failed take,
+new random seeds, and the job's controls unless you change them. Each replacement is
+linked to the take it replaces. **Regenerate** does the same for the takes you select,
+in any review state. **More like this** makes more takes of one line with a take's
+controls and new seeds.
 
-Closing the browser does not stop a running job while the Studio server remains running.
-**Stop after this batch** retains the in-flight batch and prevents subsequent requests.
-If a request fails, completed earlier batches remain saved. **Retry remaining takes** submits
-only the unfinished entries, with that job's original reference and settings. It does not
-regenerate already completed takes. After a server restart, interrupted jobs require an
-explicit retry; there is no automatic cloud generation.
+## Review
 
-Defaults beside the recordings directory:
+Play each take, then **Keep** or **Reject** it, rate it 1–5 and write a note. Ratings
+and notes never change the review, and agents read them on their next round. Select
+several takes for bulk review. Pause any live listener before playing previews near
+its microphone. **Blind mode** hides the controls and check results while you listen.
+
+## Compare
+
+The comparison table groups takes made with identical references, caption, sampling
+and max frames (the seed is not part of a group), with their check results, ratings
+and reviews, so you can see which controls work best. **Copy controls** puts a take's
+controls into the form for the next run.
+
+## Publish
+
+**Publish kept takes** adds the kept, unpublished takes of the current group to
+playback, as `<prefix>_studio_<id>.wav` in the assets folder. Pending and rejected
+takes never enter playback, existing clips are never overwritten, and a published
+take's review cannot change until it is removed. **Remove from playback** deletes the
+playback copy (keeping a backup) and refuses if the file changed outside Studio. A
+managed listener is refreshed after publication; otherwise restart the listener
+yourself. Command-line library publishing preserves these Studio-managed clips.
+
+## Keyboard
+
+TODO: keyboard shortcuts (added at integration).
+
+## Working alongside agent CLI runs
+
+Studio and any number of `voice-io responses` runs may use one workspace at the same
+time. Takes, checks, reviews, ratings and notes made elsewhere appear on the page
+within a few seconds without a reload, and the page shows which processes are active
+("this Studio", "agent CLI run").
+
+- Every change is written under a lock shared by all processes, and each process
+  re-reads the workspace when another one changed it, so no change is lost.
+- Each process owns the jobs it queued and the checks it is running, and announces
+  itself every 10 s. When a process stops (closed, crashed, or silent for 90 s), its
+  queued and running jobs become **interrupted** (never replayed; retry them
+  explicitly) and its running checks return to the queue, where Studio picks them up.
+- Studio checks any queued take, including takes an agent left unchecked; an agent run
+  checks its own takes. No take is checked twice.
+- **Cancel** works on any process's job.
+
+## Storage and recovery
+
+Closing the browser does not stop a job while Studio runs. Defaults beside the
+recordings directory:
 
 ```text
 voice-data/
@@ -107,18 +177,21 @@ voice-data/
   recordings/
   assets/                         # published playback files
   response-studio/
-    workspace.json                # phrases, settings, reviews, jobs
-    references/                   # current and past reference recordings
-    candidates/                   # all saved takes, including rejected ones
+    workspace.json                # lines, references, controls, jobs, takes, checks, reviews
+    workspace.lock                # shared lock (contents unused)
+    processes/                    # one file per running Studio or agent process
+    references/                   # converted reference recordings
+    candidates/                   # <id>.raw.wav as received, <id>.wav for playback
     unpublished/                  # backups of removed playback copies
 ```
 
-Use `studio --assets PATH --response-workspace PATH` to override these locations. Run only
-one Studio server per response workspace, and avoid concurrent publishers to the same assets
-directory. Back up these folders privately; references, transcripts, generated audio, and
-review history do not belong in the public source repository. The default `response-studio/`
+Use `studio --assets PATH --response-workspace PATH` to override these locations.
+Back up these folders privately; references, transcripts, generated audio and review
+history do not belong in the public source repository. The default `response-studio/`
 directory is ignored by Git.
 
-Published files use `<prefix>_studio_<id>.wav`. Studio tracks the files it creates and refuses
-to remove a playback copy changed outside Studio. Command-line library publishing preserves
-these Studio-managed clips.
+A workspace from an earlier version (OmniVoice) is upgraded when first opened: the old
+file is kept as `workspace.v1.backup.json`, its reference becomes "Reference 1" with
+the old reference text as its transcript, and its takes stay playable, reviewable and
+publishable (marked unchecked). OmniVoice jobs cannot be retried; Studio now generates
+with Drama only. An older Studio refuses the upgraded workspace without changing it.

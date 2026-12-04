@@ -166,6 +166,57 @@ def validate_settings(settings: DramaSettings) -> None:
         raise ValueError("caption cannot contain square brackets; put inline tags in the text")
 
 
+# A copy of the Space's GPU budget (deploy/huggingface/drama3-japanese/batch_api.py,
+# gpu_seconds); a test keeps the two decisions equal.
+MAX_LINES_PER_CALL = 16
+_GPU_MAX_SECONDS = 120
+_GPU_FRAMES_PER_SECOND = 44100 / 2048
+_GPU_DECODE_LAYOUTS = ((1024, 16, 0.038), (2048, 8, 0.032), (4096, 4, 0.03), (8192, 1, 0.03))
+_GPU_SETUP_SECONDS = 12
+_GPU_CODEC_SECONDS_PER_FRAME = 0.001
+
+
+def _fits_gpu_budget(texts: Sequence[str], max_frames: int, transcripts: Sequence[str],
+                     reference_seconds: float, caption: str) -> bool:
+    caption_chars = len(caption) + 3 if caption.strip() else 0
+    line_chars = max(map(len, texts)) + caption_chars
+    text_rows = 64 + 2 * (sum(map(len, transcripts)) + line_chars)
+    rows = text_rows + reference_seconds * _GPU_FRAMES_PER_SECOND + max_frames
+    layout = next((layout for layout in _GPU_DECODE_LAYOUTS if rows <= layout[0]), None)
+    if layout is None:
+        return False
+    _, together, step_seconds = layout
+    rounds = math.ceil(len(texts) / together)
+    seconds = (
+        _GPU_SETUP_SECONDS
+        + rounds * max_frames * step_seconds
+        + len(texts) * max_frames * _GPU_CODEC_SECONDS_PER_FRAME
+    )
+    return seconds <= _GPU_MAX_SECONDS
+
+
+def max_lines_per_call(
+    texts: Sequence[str], max_frames: int, transcripts: Sequence[str] = (),
+    reference_seconds: float = 0.0, *, caption: str = "", limit: int = MAX_LINES_PER_CALL,
+) -> int:
+    """How many of the leading ``texts`` one Space call accepts within its GPU budget.
+
+    The largest ``n`` ≤ ``limit`` whose first ``n`` lines the Space's budget accepts
+    (texts, caption and transcripts counted stripped, as sent). Raises ValueError
+    when no leading group fits, not even the first line alone.
+    """
+    texts = [text.strip() for text in texts]
+    transcripts = [transcript.strip() for transcript in transcripts]
+    caption = caption.strip()
+    for size in range(min(limit, len(texts)), 0, -1):
+        if _fits_gpu_budget(texts[:size], max_frames, transcripts, reference_seconds, caption):
+            return size
+    raise ValueError(
+        "These references and max_frames are too long for one Space call; "
+        "use shorter or fewer references, or lower max_frames"
+    )
+
+
 def _check_brackets(text: str, location: str) -> None:
     depth = 0
     for char in text:
