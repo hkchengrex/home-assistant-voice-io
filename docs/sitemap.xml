@@ -32,6 +32,9 @@
         <loc>https://hkchengrex.com/home-assistant-voice-io/privacy/</loc>
     </url>
     <url>
+        <loc>https://hkchengrex.com/home-assistant-voice-io/response-agents/</loc>
+    </url>
+    <url>
         <loc>https://hkchengrex.com/home-assistant-voice-io/response-generation/</loc>
     </url>
     <url>
@@ -42,6 +45,9 @@
     </url>
     <url>
         <loc>https://hkchengrex.com/home-assistant-voice-io/silero-experiment/</loc>
+    </url>
+    <url>
+        <loc>https://hkchengrex.com/home-assistant-voice-io/take-checking/</loc>
     </url>
     <url>
         <loc>https://hkchengrex.com/home-assistant-voice-io/training-studio/</loc>

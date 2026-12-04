@@ -12,7 +12,9 @@ Home Assistant Voice IO processes recordings on the machine where it runs. The l
 
 The integration you attach may communicate with another system. Review that adapter separately; the core recognizer does not make an external action by itself.
 
-The optional OmniVoice response generator is a deliberate exception to local-only processing: it uploads the reference voice and requested response text to the selected Hugging Face Space. It requires explicit upload consent on every API call. This does not change the local recognition path.
+The optional response generators are a deliberate exception to local-only processing. OmniVoice (`clone-response`) and Drama 3 Japanese (`drama-generate`, the Response generation Studio and `voice-io responses`) upload the selected reference recordings, their transcripts, the caption and the requested response text to the configured Hugging Face Space. Every path requires explicit upload consent: `--confirm-upload` on the command line, the consent box in Studio. This does not change the local recognition path.
+
+Take checking stays local. It transcribes generated takes on your computer with faster-whisper; the only network access is the one-time download of the public Whisper model from Hugging Face. Takes, transcripts, reviews, ratings and notes stay in the private response workspace.
 
 ## Treat recordings as personal data
 

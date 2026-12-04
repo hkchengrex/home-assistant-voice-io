@@ -1,6 +1,8 @@
 # Generate response audio
 
-Home Assistant Voice IO can use the [OmniVoice Hugging Face Space](https://huggingface.co/spaces/hkchengrex/OmniVoice) to create spoken response clips from a reference voice. The command-line workflow below normalizes and publishes them directly. To compare alternatives and approve them before playback, use the [Response generation Studio](response-studio.md).
+Home Assistant Voice IO can use the [OmniVoice Hugging Face Space](https://huggingface.co/spaces/hkchengrex/OmniVoice) to create spoken response clips from a reference voice. The command-line workflow below normalizes and publishes them directly.
+
+For Japanese responses with Drama 3 Japanese, use the [Response generation Studio](response-studio.md) and its command line for agents, [`voice-io responses`](response-agents.md): both generate takes, [check them automatically](take-checking.md) and let you review, rate and publish them.
 
 !!! warning "Reference audio is uploaded"
     Recognition stays local, but this optional generation workflow sends the selected reference recording and response text to the Hugging Face Space. Use a voice only with the speaker's permission. The command requires `--confirm-upload` so this cannot happen accidentally.
@@ -210,9 +212,10 @@ are in the repository. Run the script with `--reference`, `--reference-text`,
 ## Drama 3 Japanese candidates (experimental)
 
 An optional second backend runs [Aratako/Drama-3-Japanese](https://huggingface.co/Aratako/Drama-3-Japanese)
-on a private ZeroGPU Space. It does not replace or change the OmniVoice workflow
-above. It downloads candidate clips and a JSON report for review and never
-publishes to a playback library:
+on a private ZeroGPU Space. `drama-generate` is the raw client: it downloads
+candidate clips and a JSON report to a folder and never publishes. For generating,
+checking, reviewing and publishing takes, use the [Response generation
+Studio](response-studio.md) and [`voice-io responses`](response-agents.md) instead:
 
 ```bash
 voice-io drama-generate \

@@ -657,6 +657,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#drama-3-japanese-candidates-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drama 3 Japanese candidates (experimental)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -681,6 +692,62 @@
     
   
     Review response takes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../response-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generate responses as an agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../take-checking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Take checking
   
 
     
@@ -1070,6 +1137,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#drama-3-japanese-candidates-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drama 3 Japanese candidates (experimental)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1091,7 +1169,8 @@
 
 
 <h1 id="generate-response-audio">Generate response audio</h1>
-<p>Home Assistant Voice IO can use the <a href="https://huggingface.co/spaces/hkchengrex/OmniVoice">OmniVoice Hugging Face Space</a> to create spoken response clips from a reference voice. The command-line workflow below normalizes and publishes them directly. To compare alternatives and approve them before playback, use the <a href="../response-studio/">Response generation Studio</a>.</p>
+<p>Home Assistant Voice IO can use the <a href="https://huggingface.co/spaces/hkchengrex/OmniVoice">OmniVoice Hugging Face Space</a> to create spoken response clips from a reference voice. The command-line workflow below normalizes and publishes them directly.</p>
+<p>For Japanese responses with Drama 3 Japanese, use the <a href="../response-studio/">Response generation Studio</a> and its command line for agents, <a href="../response-agents/"><code>voice-io responses</code></a>: both generate takes, <a href="../take-checking/">check them automatically</a> and let you review, rate and publish them.</p>
 <div class="admonition warning">
 <p class="admonition-title">Reference audio is uploaded</p>
 <p>Recognition stays local, but this optional generation workflow sends the selected reference recording and response text to the Hugging Face Space. Use a voice only with the speaker's permission. The command requires <code>--confirm-upload</code> so this cannot happen accidentally.</p>
@@ -1277,6 +1356,46 @@ and the repeatable
 <a href="https://github.com/hkchengrex/home-assistant-voice-io/blob/main/scripts/benchmark_voice_generation.py">benchmark script</a>
 are in the repository. Run the script with <code>--reference</code>, <code>--reference-text</code>,
 <code>--output</code>, and <code>--confirm-upload</code>; benchmark audio stays in your output folder.</p>
+<h2 id="drama-3-japanese-candidates-experimental">Drama 3 Japanese candidates (experimental)</h2>
+<p>An optional second backend runs <a href="https://huggingface.co/Aratako/Drama-3-Japanese">Aratako/Drama-3-Japanese</a>
+on a private ZeroGPU Space. <code>drama-generate</code> is the raw client: it downloads
+candidate clips and a JSON report to a folder and never publishes. For generating,
+checking, reviewing and publishing takes, use the <a href="../response-studio/">Response generation
+Studio</a> and <a href="../response-agents/"><code>voice-io responses</code></a> instead:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>voice-io<span class="w"> </span>drama-generate<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span>--text-file<span class="w"> </span>voice-data/welcome-lines.txt<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span>--output-dir<span class="w"> </span>voice-data/drama-candidates<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">  </span>--reference<span class="w"> </span>voice-data/reference.wav<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">  </span>--reference-text<span class="w"> </span><span class="s2">"Exact words of the reference."</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">  </span>--confirm-upload
+</code></pre></div>
+<p>Inputs:</p>
+<ul>
+<li><strong>References:</strong> repeat <code>--reference</code> with a matching <code>--reference-text</code> for up
+  to three clips of the same speaker (at most 30 seconds each). Unlike OmniVoice,
+  each needs its exact transcript. All references condition every line.</li>
+<li><strong>Caption:</strong> <code>--caption</code> is a Japanese description of the voice, situation and
+  delivery, applied to every line of the batch, with or without references. It
+  cannot contain square brackets.</li>
+<li><strong>Inline tags:</strong> put delivery tags such as <code>[優しく]</code> or <code>ふふ[含み笑い]</code> directly in
+  each line. <code>voice-io drama-generate --list-tags</code> prints the documented tags; a tag
+  outside that list triggers a warning because it may be read aloud. Malformed
+  brackets and tag-only lines are rejected before anything is uploaded.</li>
+<li><strong>Sampling:</strong> <code>--temperature</code>, <code>--top-p</code>, <code>--top-k</code>, <code>--max-frames</code> and <code>--seed</code>;
+  there is no speed or duration control.</li>
+</ul>
+<p>Captions and tags can be applied inconsistently when they conflict with the
+reference voice. The JSON report records every input (caption, references with
+transcripts, sampling settings) and each line's seed.
+A text file holds up to 32 lines (300 characters each, 4800 in all). The Space
+generates them together, so one request of many lines is much faster than several
+small ones: eight short lines take about 2–5 seconds of GPU time and 32 about 5–7.
+Line <em>i</em> of a batch uses <code>--seed</code> + <em>i</em>. Repeating a request with the same lines
+and seed normally reproduces its takes, but a line can come out differently when
+it is sent with a different number of lines or after the Space is rebuilt, so keep
+the audio of a take you like. Output is 44.1 kHz mono. Use is subject to the Fish Audio Community License.
+See <a href="https://github.com/hkchengrex/home-assistant-voice-io/tree/main/deploy/huggingface/drama3-japanese"><code>deploy/huggingface/drama3-japanese</code></a>
+for the Space, its API and measured timings.</p>
 
 
 

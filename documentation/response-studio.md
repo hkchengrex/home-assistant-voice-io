@@ -147,7 +147,21 @@ yourself. Command-line library publishing preserves these Studio-managed clips.
 
 ## Keyboard
 
-TODO: keyboard shortcuts (added at integration).
+Shortcuts act on the selected take (click it or press N) and are ignored while you
+type in a field. Press **?** or choose **Keyboard shortcuts** to show the list.
+
+| Key | Action |
+| --- | --- |
+| N, or ↓ while a take has focus | Next take |
+| P, or ↑ while a take has focus | Previous take |
+| Space | Play or pause the selected take |
+| K | Keep, then move to the next take |
+| R | Reject, then move to the next take |
+| U | Back to awaiting review |
+| 1–5 | Rate |
+| 0 | Clear the rating |
+| E | Edit the note: Enter saves, Shift+Enter adds a line, Esc returns to the take |
+| ? | Show or hide the shortcut list |
 
 ## Working alongside agent CLI runs
 

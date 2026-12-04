@@ -15,6 +15,8 @@ voice-io --config PATH --recordings PATH COMMAND [OPTIONS]
 | `templates` | Shows the number of recordings for each command. |
 | `calibrate` | Measures same-command and other-command distance separation. |
 | `clone-response` | Generates one cloned response with `--text`, or a batch with `--text-file`. |
+| `drama-generate` | Downloads Drama 3 Japanese candidate clips and a JSON report to a folder, without publishing. |
+| `responses` | Works on a response workspace from scripts and AI agents: references, lines, generation with checks, review, rating and status, with `--json` output. See [Generate responses as an agent](../response-agents.md). |
 | `studio` | Starts local command training and response-generation Studio at port 8765 by default. |
 | `run` | Runs continuous wake-phrase or direct listening. |
 
@@ -24,6 +26,8 @@ Use the built-in help for the exact options in your installed version:
 voice-io --help
 voice-io record --help
 voice-io clone-response --help
+voice-io drama-generate --help
+voice-io responses --help
 voice-io studio --help
 voice-io run --help
 ```
