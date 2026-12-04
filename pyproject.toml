@@ -37,7 +37,7 @@ voice-io = "ha_voice.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ha_voice = ["studio/*.html", "studio/*.css", "studio/*.js", "response_examples.json"]
+ha_voice = ["studio/*.html", "studio/*.css", "studio/*.js", "response_examples.json", "drama_tags.txt"]
 
 [tool.pytest.ini_options]
 addopts = "-q"

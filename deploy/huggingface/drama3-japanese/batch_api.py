@@ -53,6 +53,9 @@ def validate_request(texts, caption, temperature, top_p, top_k, max_frames, seed
     caption = (caption or "").strip()
     if len(caption) > MAX_TEXT_CHARS:
         raise ValueError(f"The caption is limited to {MAX_TEXT_CHARS} characters")
+    if "[" in caption or "]" in caption:
+        # The prompt wraps the caption as "[caption] text"; brackets would split it.
+        raise ValueError("The caption cannot contain square brackets; put inline tags in the text")
     _number("temperature", temperature, 0, 2, low_open=True)
     _number("top_p", top_p, 0, 1, low_open=True)
     _number("top_k", top_k, 1, 100, integer=True)

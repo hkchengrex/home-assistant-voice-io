@@ -37,8 +37,9 @@ since inspection. The first build downloads about 41.5 GB and may take a while.
 ## API
 
 `/synthesize` is the unchanged upstream single-clip endpoint. `/synthesize_batch`
-takes a JSON list of 1–8 texts (300 characters each, 1200 total), an optional
-caption, temperature, top-p, top-k, maximum frames per line (at most 1024, about
+takes a JSON list of 1–8 texts (300 characters each, 1200 total; inline tags such
+as `[優しく]` stay in the text), an optional caption without square brackets (the
+prompt wraps it as `[caption]`), temperature, top-p, top-k, maximum frames per line (at most 1024, about
 47.5 s), a base seed (-1 draws one), and up to three reference clips (at most
 30 s each) with their exact transcripts. Drama 3 decodes one sequence at a time,
 so the lines are generated sequentially inside one GPU allocation that reuses the
@@ -57,6 +58,10 @@ lines) took 11.6–14.6 s of GPU time (about 0.9 s reference encoding, then abou
 1.6 s per line) and 26–32 s of client wall time on the 48 GB slice. Every line
 ended at `eos`. Connection resets between this client and the Hub were common, so
 the client retries transient connection failures.
+
+Live checks on December 4, 2026 covered a caption alone, tags with one reference,
+and a caption with tags and three references: all lines ended at `eos`, and a
+Whisper round-trip found no tag read aloud and no dropped words.
 
 ## Client
 

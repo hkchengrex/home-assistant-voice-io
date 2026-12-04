@@ -49,6 +49,7 @@ def test_validation_cleans_texts_and_drops_empty_reference_slots():
     ({"references": [(None, "text")]}, "transcript"),
     ({"references": [("a.wav", "t")] * 4}, "at most 3"),
     ({"texts": ["<|speaker:1|> x"]}, "Speaker tags"),
+    ({"caption": "[優しく]穏やか"}, "square brackets"),
 ])
 def test_validation_rejects_unbounded_or_malformed_requests(kwargs, message):
     with pytest.raises(ValueError, match=message):

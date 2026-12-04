@@ -170,3 +170,72 @@ def test_transient_connection_failures_are_retried(monkeypatch):
     monkeypatch.setattr(drama, "_gradio_components", lambda: (factory, lambda path: path))
     generator = HuggingFaceDramaGenerator(sleep=lambda _: None)
     assert isinstance(generator.client, FakeClient) and len(attempts) == 2
+
+
+def test_inline_tags_are_parsed_and_unknown_ones_flagged():
+    from ha_voice.drama_generation import inline_tags, known_tags, unknown_tags
+
+    assert {"優しく", "含み笑い", "囁き"} <= known_tags()
+    assert inline_tags("ふふ[含み笑い]、[優しく]きれいでしょ？") == ["含み笑い", "優しく"]
+    assert unknown_tags("[優しく]ゆっくり[やさしく]してね。") == ["やさしく"]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("[優しく", "unclosed"),
+    ("優しく]ね", "unmatched"),
+    ("[[優しく]]ね", "nested"),
+    ("[優しく] [囁き]", "only inline tags"),
+])
+def test_malformed_inline_tags_are_rejected_before_upload(text, message):
+    client = FakeClient()
+    with pytest.raises(ValueError, match=message):
+        _generator(client).generate_batch(texts=[text])
+    assert client.calls == []
+
+
+def test_caption_cannot_contain_brackets():
+    with pytest.raises(ValueError, match="square brackets"):
+        _generator(FakeClient()).generate_batch(
+            texts=["一"], settings=DramaSettings(caption="[優しく]穏やかな声"),
+        )
+
+
+def test_three_references_fill_every_slot_in_order(tmp_path):
+    client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))]))
+    refs = [DramaReference(_wav(tmp_path / f"r{i}.wav"), f"t{i}") for i in range(1, 4)]
+    _generator(client).generate_batch(texts=["一"], references=refs, consent_to_upload=True)
+    slots = client.calls[0][0][7:]
+    assert slots == tuple(
+        value for i in range(1, 4)
+        for value in ({"upload": str((tmp_path / f"r{i}.wav").resolve())}, f"t{i}")
+    )
+
+
+def test_cli_lists_tags_and_warns_about_unknown_ones(tmp_path, monkeypatch, capsys):
+    import ha_voice.cli as cli
+
+    cli.main(["--config", str(ROOT / "commands.toml"), "drama-generate", "--list-tags"])
+    assert "[優しく]" in capsys.readouterr().out.splitlines()
+
+    source = _wav(tmp_path / "x.wav")
+
+    class FakeGenerator:
+        def __init__(self, **kwargs):
+            pass
+
+        def generate_batch(self, **kwargs):
+            return GeneratedBatch((source,), {"count": 1, "items": [
+                {"index": 0, "seed": 42, "finish_reason": "eos"}]})
+
+    monkeypatch.setattr(cli, "HuggingFaceDramaGenerator", FakeGenerator)
+    out = tmp_path / "out"
+    cli.main([
+        "--config", str(ROOT / "commands.toml"), "drama-generate", "--text", "[やさしく]一。",
+        "--output-dir", str(out), "--caption", "落ち着いた声", "--reference", str(tmp_path / "r.wav"),
+        "--reference-text", "書き起こし", "--confirm-upload",
+    ])
+    assert "undocumented tag(s) [やさしく]" in capsys.readouterr().out
+    report = json.loads(next(out.glob("*.json")).read_text(encoding="utf-8"))
+    assert report["settings"]["caption"] == "落ち着いた声"
+    assert report["references"] == [{"audio": str((tmp_path / "r.wav").resolve()), "transcript": "書き起こし"}]
+    assert report["files"][0]["seed"] == 42

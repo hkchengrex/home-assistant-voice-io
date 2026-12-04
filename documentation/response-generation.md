@@ -223,10 +223,25 @@ voice-io drama-generate \
   --confirm-upload
 ```
 
-Unlike OmniVoice, each reference (up to three, same speaker) needs its exact
-transcript. `--caption` adds a Japanese voice and style description, and Japanese
-inline tags such as `[笑いながら]` can appear in the text. Sampling uses
-`--temperature`, `--top-p` and `--top-k`; there is no speed or duration control.
+Inputs:
+
+- **References:** repeat `--reference` with a matching `--reference-text` for up
+  to three clips of the same speaker (at most 30 seconds each). Unlike OmniVoice,
+  each needs its exact transcript. All references condition every line.
+- **Caption:** `--caption` is a Japanese description of the voice, situation and
+  delivery, applied to every line of the batch, with or without references. It
+  cannot contain square brackets.
+- **Inline tags:** put delivery tags such as `[優しく]` or `ふふ[含み笑い]` directly in
+  each line. `voice-io drama-generate --list-tags` prints the documented tags; a tag
+  outside that list triggers a warning because it may be read aloud. Malformed
+  brackets and tag-only lines are rejected before anything is uploaded.
+- **Sampling:** `--temperature`, `--top-p`, `--top-k`, `--max-frames` and `--seed`;
+  there is no speed or duration control.
+
+Captions and tags can be applied inconsistently when they conflict with the
+reference voice. The JSON report records every input (caption, references with
+transcripts, sampling settings) and each line's seed, so any take can be
+regenerated exactly.
 Line *i* of a batch uses `--seed` + *i*, and the same seed reproduces the same
 take. Output is 44.1 kHz mono. Use is subject to the Fish Audio Community License.
 See [`deploy/huggingface/drama3-japanese`](https://github.com/hkchengrex/home-assistant-voice-io/tree/main/deploy/huggingface/drama3-japanese)

@@ -7,9 +7,11 @@ downloads candidate clips for review; it does not publish to a playback library.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any, Callable, Sequence
 
@@ -26,6 +28,24 @@ DEFAULT_DRAMA_API_NAME = "/synthesize_batch"
 MAX_REFERENCES = 3
 MAX_FRAMES = 1024
 MAX_SEED = 2**32 - 1
+_INLINE_TAG = re.compile(r"\[([^\[\]]+)\]")
+
+
+@lru_cache(maxsize=1)
+def known_tags() -> frozenset[str]:
+    """Inline delivery tags documented for the model (without brackets)."""
+    lines = Path(__file__).with_name("drama_tags.txt").read_text(encoding="utf-8").splitlines()
+    return frozenset(line.strip() for line in lines if line.strip() and not line.startswith("#"))
+
+
+def inline_tags(text: str) -> list[str]:
+    """Bracketed inline tags in a line, in order, e.g. ``["優しく"]``."""
+    return [match.group(1).strip() for match in _INLINE_TAG.finditer(text)]
+
+
+def unknown_tags(text: str) -> list[str]:
+    """Inline tags that are not in the documented list (they may be read aloud)."""
+    return [tag for tag in inline_tags(text) if tag not in known_tags()]
 
 
 @dataclass(frozen=True)
@@ -89,6 +109,18 @@ def validate_settings(settings: DramaSettings) -> None:
     _check_number("seed", settings.seed, -1, MAX_SEED, integer=True)
     if len(settings.caption.strip()) > 300:
         raise ValueError("caption is limited to 300 characters")
+    if "[" in settings.caption or "]" in settings.caption:
+        raise ValueError("caption cannot contain square brackets; put inline tags in the text")
+
+
+def _check_brackets(text: str, location: str) -> None:
+    depth = 0
+    for char in text:
+        depth += {"[": 1, "]": -1}.get(char, 0)
+        if depth not in (0, 1):
+            raise ValueError(f"{location} has nested or unmatched square brackets")
+    if depth:
+        raise ValueError(f"{location} has an unclosed inline tag")
 
 
 class HuggingFaceDramaGenerator:
@@ -168,6 +200,10 @@ class HuggingFaceDramaGenerator:
         lines = [text.strip() for text in texts]
         if any(len(text) > 300 for text in lines) or sum(map(len, lines)) > 1200:
             raise ValueError("Batch text is limited to 300 characters per line and 1200 total")
+        for index, text in enumerate(lines, start=1):
+            _check_brackets(text, f"Line {index}")
+            if not _INLINE_TAG.sub("", text).strip():
+                raise ValueError(f"Line {index} contains only inline tags and no words")
         if len(references) > MAX_REFERENCES:
             raise ValueError(f"Use at most {MAX_REFERENCES} references")
         settings = settings or DramaSettings()

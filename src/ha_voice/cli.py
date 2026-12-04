@@ -34,6 +34,8 @@ from .drama_generation import (
     DramaReference,
     DramaSettings,
     HuggingFaceDramaGenerator,
+    known_tags,
+    unknown_tags,
 )
 from .voice_generation import (
     DEFAULT_API_NAME,
@@ -133,7 +135,10 @@ def _parser() -> argparse.ArgumentParser:
         "--text-file", type=_project_path,
         help="UTF-8 file with 1–8 non-empty lines, generated as one batch",
     )
-    drama.add_argument("--output-dir", type=_project_path, required=True)
+    drama_text.add_argument(
+        "--list-tags", action="store_true", help="print the documented inline tags and exit",
+    )
+    drama.add_argument("--output-dir", type=_project_path)
     drama.add_argument(
         "--reference", type=_project_path, action="append", default=[],
         help="reference clip of the target speaker (repeat up to 3 times)",
@@ -142,7 +147,11 @@ def _parser() -> argparse.ArgumentParser:
         "--reference-text", action="append", default=[],
         help="exact transcript of each --reference, in the same order",
     )
-    drama.add_argument("--caption", default="", help="optional voice and style description")
+    drama.add_argument(
+        "--caption", default="",
+        help="optional Japanese voice and style description for every line (no square brackets); "
+             "put per-line inline tags such as [優しく] in the text",
+    )
     drama.add_argument("--temperature", type=float, default=1.0)
     drama.add_argument("--top-p", type=float, default=0.9)
     drama.add_argument("--top-k", type=int, default=30)
@@ -597,6 +606,12 @@ def _drama_generate(args: argparse.Namespace) -> None:
     import json
     import shutil
 
+    if args.list_tags:
+        for tag in sorted(known_tags()):
+            print(f"[{tag}]")
+        return
+    if args.output_dir is None:
+        raise SystemExit("--output-dir is required")
     if len(args.reference) != len(args.reference_text):
         raise SystemExit("Give one --reference-text for each --reference, in the same order.")
     if args.reference and not args.confirm_upload:
@@ -610,6 +625,11 @@ def _drama_generate(args: argparse.Namespace) -> None:
             [line for line in args.text_file.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
             if args.text_file is not None else [args.text]
         )
+        for index, text in enumerate(texts, start=1):
+            unknown = unknown_tags(text)
+            if unknown:
+                print(f"Warning: line {index} uses undocumented tag(s) "
+                      f"{', '.join(f'[{t}]' for t in unknown)}; they may be read aloud.")
         generator = HuggingFaceDramaGenerator(
             space_id=args.space, token=token, max_attempts=args.attempts,
         )
@@ -635,9 +655,19 @@ def _drama_generate(args: argparse.Namespace) -> None:
             files.append({"file": destination.name, "text": text.strip()})
             print(f"Downloaded candidate: {destination}")
         report = output / f"drama_{stamp}.json"
+        seeds = {item.get("index"): item.get("seed") for item in result.remote_metrics.get("items", [])}
+        for index, entry in enumerate(files):
+            entry["seed"] = seeds.get(index)
         report.write_text(json.dumps({
-            "space": args.space, "caption": args.caption,
-            "references": [str(path) for path in args.reference],
+            "space": args.space,
+            "settings": {
+                "caption": args.caption, "temperature": args.temperature, "top_p": args.top_p,
+                "top_k": args.top_k, "max_frames": args.max_frames, "seed": args.seed,
+            },
+            "references": [
+                {"audio": str(path), "transcript": transcript}
+                for path, transcript in zip(args.reference, args.reference_text)
+            ],
             "files": files, "remote_metrics": result.remote_metrics,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     except (OSError, ValueError, VoiceGenerationError) as exc:
