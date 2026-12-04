@@ -1,22 +1,30 @@
+from functools import partial
 from http.client import HTTPConnection
 from io import BytesIO
 import json
 from pathlib import Path
 import threading
-from types import SimpleNamespace
 from uuid import uuid4
+import wave
 
-import numpy as np
 import av
+import numpy as np
 import pytest
 
-from ha_voice.audio import Audio, encode_wav
+from ha_voice import studio_server
 from ha_voice.config import load_config
+from ha_voice.response_studio import ResponseStudio
 from ha_voice.studio_server import StudioServer
+from response_contract import assert_workspace
+from test_response_studio import FakeChecker, FakeGenerator, controls, reference_wav
 
 
 @pytest.fixture
-def server(tmp_path):
+def server(tmp_path, monkeypatch):
+    # Fake generator and checker: no Space call and no model can be loaded.
+    monkeypatch.setattr(studio_server, "ResponseStudio", partial(
+        ResponseStudio, generator_factory=lambda: FakeGenerator(tmp_path),
+        checker_factory=FakeChecker().factory, heartbeat_seconds=.2, poll_seconds=.05))
     config = load_config(Path(__file__).resolve().parents[1] / "commands.toml")
     instance = StudioServer(("127.0.0.1", 0), config, tmp_path / "recordings")
     worker = threading.Thread(target=instance.serve_forever, daemon=True)
@@ -31,7 +39,7 @@ def request(server, action, payload=None, *, headers=None, method=None):
     body = payload if isinstance(payload, bytes) else json.dumps(payload) if payload is not None else None
     defaults = {"X-Voice-IO": "response-studio", "Content-Type": "application/json"}
     defaults.update(headers or {})
-    connection = HTTPConnection(*server.server_address, timeout=5)
+    connection = HTTPConnection(*server.server_address, timeout=10)
     try:
         connection.request(method or ("GET" if body is None else "POST"), action, body, defaults)
         response = connection.getresponse()
@@ -40,6 +48,13 @@ def request(server, action, payload=None, *, headers=None, method=None):
         return response.status, content, dict(response.getheaders())
     finally:
         connection.close()
+
+
+def state(server):
+    status, body, _ = request(server, "/api/responses/state")
+    assert status == 200
+    assert_workspace(body, snapshot=True)
+    return body
 
 
 @pytest.mark.parametrize("path", ["/responses", "/responses.js", "/responses.css"])
@@ -60,10 +75,17 @@ def test_cross_origin_requests_cannot_read_private_workspace(server, headers):
 
 
 def test_writes_require_explicit_header(server):
-    status, _, _ = request(server, "/api/responses/phrases", {"group": "start", "text": "Hi."},
+    status, _, _ = request(server, "/api/responses/phrases", {"group": "start", "text": "はい。"},
                            headers={"X-Voice-IO": ""})
     assert status == 403
     assert server._responses is None
+
+
+def test_workspace_is_created_lazily(server):
+    assert not server.response_dir.exists()
+    assert request(server, "/api/responses/missing")[0] == 404
+    assert server.response_dir.exists()
+    assert state(server)["phrases"] == []
 
 
 @pytest.mark.parametrize("payload,headers", [([], {}), (b"{invalid", {}),
@@ -72,44 +94,96 @@ def test_invalid_payloads_are_rejected(server, payload, headers):
     assert request(server, "/api/responses/phrases", payload, headers=headers)[0] == 400
 
 
-def test_http_generate_review_publish_and_audio(server, tmp_path):
-    status, state, _ = request(server, "/api/responses/state")
-    assert status == 200 and len(state["phrases"]) == 32
-    assert not state["reference"]
-    signal = (.1 * np.sin(np.arange(48000) * 2 * np.pi * 180 / 24000)).astype(np.float32)
-    audio = encode_wav(Audio(signal, 24000))
-    assert request(server, "/api/responses/reference", audio)[0] == 200
-    assert request(server, "/api/responses/reference")[1] == audio
-    source = tmp_path / "synthetic.wav"
-    source.write_bytes(audio)
+@pytest.mark.parametrize("method,path,payload", [
+    ("GET", "/api/responses/reference", None),
+    ("POST", "/api/responses/reference", reference_wav()),
+    ("POST", "/api/responses/settings", {"settings": {}}),
+    ("POST", "/api/responses/unknown", {}),
+], ids=["get-reference", "post-reference", "settings", "unknown"])
+def test_removed_routes_are_gone(server, method, path, payload):
+    status, body, _ = request(server, path, payload, method=method)
+    assert status == 404 and body["error"]
+
+
+def test_audio_upload_limit(server):
+    status, body, _ = request(server, "/api/responses/reference-audio", b"RIFF",
+                              headers={"Content-Length": str(10 * 1024 * 1024 + 1)})
+    assert status == 400 and "too large" in body["error"]
+
+
+def test_http_references_lines_generate_review_publish(server):
+    initial = state(server)
+    assert initial["checker_status"]["state"] == "idle" and initial["busy"] is False
+    status, uploaded, _ = request(server, "/api/responses/reference-audio", reference_wav(),
+                                  headers={"Content-Type": "application/octet-stream"})
+    assert status == 200 and uploaded["ok"]
+    reference = uploaded["reference"]
+    assert reference["transcript"] == "" and reference["name"] == "Reference 1"
+    status, audio, headers = request(server, f"/api/responses/reference-audio/{reference['id']}")
+    assert status == 200 and audio.startswith(b"RIFF") and headers["Content-Type"] == "audio/wav"
+    status, edited, _ = request(server, "/api/responses/references",
+                                {"id": reference["id"], "transcript": "これはテスト用の参照音声です。"})
+    assert status == 200 and edited["reference"]["transcript"] == "これはテスト用の参照音声です。"
+    status, saved, _ = request(server, "/api/responses/controls",
+                               {"controls": controls(reference_ids=[reference["id"]], takes=2)})
+    assert status == 200 and saved["controls"]["takes"] == 2
+    assert request(server, "/api/responses/controls", {"controls": controls(top_k=0)})[0] == 400
+    status, phrase, _ = request(server, "/api/responses/phrases", {"group": "lights_on", "text": "[優しく]つけますね。"})
+    assert status == 200 and phrase["ok"] and phrase["unknown_tags"] == []
+    phrase_id = phrase["phrase"]["id"]
+    assert request(server, "/api/responses/archive", {"id": phrase_id, "archived": False})[1]["ok"]
+    payload = {"request_id": uuid4().hex, "consent_to_upload": True, "save_controls": True,
+               "controls": controls(reference_ids=[reference["id"]], caption="明るい声", takes=2),
+               "phrase_ids": [phrase_id]}
+    status, generated, _ = request(server, "/api/responses/generate", payload)
+    assert status == 202 and generated["ok"] and generated["job"]["total"] == 2
     studio = server.response_workspace()
-    studio.cloner_factory = lambda: SimpleNamespace(generate_batch=lambda **kw:
-        SimpleNamespace(audio_paths=[source] * len(kw["texts"]), remote_metrics={}))
-    payload = {"request_id": uuid4().hex, "phrase_ids": [state["phrases"][0]["id"]],
-               "takes": 2, "consent_to_upload": True, "settings": {"speed": .9, "guidance_scale": 1.5}}
-    status, result, _ = request(server, "/api/responses/generate", payload)
-    assert status == 202 and result["job"]["total"] == 2
-    studio.thread.join(timeout=5)
-    assert not studio.thread.is_alive()
-    candidates = request(server, "/api/responses/state")[1]["candidates"]
-    assert len(candidates) == 2
+    job = studio.wait(generated["job"]["id"], timeout=20)
+    assert job["status"] == "completed"
+    assert request(server, "/api/responses/generate", payload)[1]["job"]["id"] == job["id"]
+    current = state(server)
+    assert current["controls"]["caption"] == "明るい声"
+    status, body, headers = request(server, f"/api/responses/state?since={current['revision']}")
+    if status == 200:  # checker or process changes are still being announced
+        studio._volatile_changed = 0
+        status, body, headers = request(server, f"/api/responses/state?since={current['revision']}")
+    assert status == 204 and body == b"" and "Content-Length" not in headers
+    assert request(server, f"/api/responses/state?since={current['revision'] - 1}")[0] == 200
+    assert request(server, "/api/responses/state?since=abc")[0] == 400
+    candidates = [c for c in current["candidates"] if c["job_id"] == job["id"]]
+    assert {c["check_state"] for c in candidates} == {"done"}
     chosen = candidates[0]["id"]
     status, body, headers = request(server, candidates[0]["audio_url"])
-    assert status == 200 and body.startswith(b"RIFF")
-    assert headers["Content-Type"] == "audio/wav"
+    assert status == 200 and body.startswith(b"RIFF") and headers["Content-Type"] == "audio/wav"
+    status, rated, _ = request(server, "/api/responses/rate", {"candidate_id": chosen, "rating": 5, "note": "Warm."})
+    assert status == 200 and rated["candidate"]["rating"] == 5
+    status, rechecked, _ = request(server, "/api/responses/recheck", {"candidate_ids": [chosen]})
+    assert status == 200 and rechecked["candidates"][0]["check_state"] == "queued"
+    status, checker, _ = request(server, "/api/responses/checker", {"device": "cuda"})
+    assert status == 200 and checker["checker"] == {"device": "cuda"}
+    assert request(server, "/api/responses/checker", {"device": "gpu"})[0] == 400
     assert request(server, "/api/responses/review", {"candidate_ids": [chosen], "status": "kept"})[0] == 200
     status, published, _ = request(server, "/api/responses/publish", {"candidate_ids": [chosen]})
-    assert status == 200 and not published["listener_updated"]
+    assert status == 200 and published["ok"] and not published["listener_updated"]
     assert len(list(server.assets_dir.glob("*.wav"))) == 1
     assert request(server, "/api/responses/unpublish", {"id": chosen})[0] == 200
     assert not list(server.assets_dir.glob("*.wav"))
     assert studio.audio_path(chosen).exists()
+    like = {"request_id": uuid4().hex, "consent_to_upload": True, "like_candidate_id": chosen, "takes": 1}
+    status, varied, _ = request(server, "/api/responses/generate", like)
+    assert status == 202 and varied["job"]["controls"]["seed"] == -1
+    status, cancelled, _ = request(server, "/api/responses/cancel", {"job_id": varied["job"]["id"]})
+    assert status == 200 and cancelled["ok"] and cancelled["job"]["id"] == varied["job"]["id"]
+    studio.wait(varied["job"]["id"], timeout=20)
     assert request(server, "/api/responses/audio/../secret")[0] == 400
-    assert request(server, "/api/responses/missing")[0] == 404
+    assert request(server, f"/api/responses/audio/{uuid4().hex}")[0] == 400
+    assert request(server, "/api/responses/generate", {**payload, "request_id": uuid4().hex,
+                                                       "consent_to_upload": False})[0] == 400
+    state(server)
 
 
 @pytest.mark.parametrize("container_format,codec", [("wav", "pcm_f32le"), ("mp3", "libmp3lame"), ("mp4", "aac")])
-def test_upload_converts_before_preview_and_failed_upload_preserves_reference(server, container_format, codec):
+def test_upload_converts_before_preview_and_failed_upload_changes_nothing(server, container_format, codec):
     output = BytesIO()
     with av.open(output, "w", format=container_format) as container:
         stream = container.add_stream(codec, rate=48000)
@@ -118,17 +192,15 @@ def test_upload_converts_before_preview_and_failed_upload_preserves_reference(se
         frame.sample_rate = 48000
         for packet in [*stream.encode(frame), *stream.encode(None)]:
             container.mux(packet)
-    status, result, _ = request(server, "/api/responses/reference", output.getvalue(),
+    status, result, _ = request(server, "/api/responses/reference-audio", output.getvalue(),
                                 headers={"Content-Type": "application/octet-stream"})
     assert status == 200
-    reference = result["state"]["reference"]
+    reference = result["reference"]
     assert reference["sample_rate"] == 24000
-    preview = request(server, "/api/responses/reference")[1]
-    import wave
+    preview = request(server, f"/api/responses/reference-audio/{reference['id']}")[1]
     with wave.open(BytesIO(preview), "rb") as audio:
         assert audio.getsampwidth() == 2 and audio.getnchannels() == 1
         assert audio.getframerate() == 24000
         assert audio.getnframes() / 24000 == pytest.approx(2, abs=.08)
-    assert request(server, "/api/responses/reference", b"broken audio")[0] == 400
-    assert request(server, "/api/responses/state")[1]["reference"] == reference
-    assert request(server, "/api/responses/reference")[1] == preview
+    assert request(server, "/api/responses/reference-audio", b"broken audio")[0] == 400
+    assert state(server)["references"] == [{**reference, "audio_url": f"/api/responses/reference-audio/{reference['id']}"}]
