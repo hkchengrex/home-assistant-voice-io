@@ -23,6 +23,7 @@ from uuid import uuid4
 from .config import AppConfig, load_config
 from .drama_generation import DramaSettings, unknown_tags
 from .take_check import ASR_DEVICES, CheckerUnavailable
+from .workspace_lock import BUSY_MESSAGE
 
 CHECKER_THREADS = 4
 WAIT_POLL_SECONDS = 5.0
@@ -102,6 +103,11 @@ class _Checker:
 
 class UsageError(Exception):
     """Exit 2: the command or its values are wrong; nothing was spent."""
+
+
+def _busy(exc: BaseException) -> bool:
+    """A moment of contention: the workspace lock, or a file another program holds."""
+    return isinstance(exc, PermissionError) or (isinstance(exc, ValueError) and str(exc) == BUSY_MESSAGE)
 
 
 class Failure(Exception):
@@ -603,6 +609,13 @@ def _wait(session: _Session, job_id: str, checks: bool) -> dict[str, Any]:
             if line != last:
                 _progress(line)
                 last = line
+        except (ValueError, OSError) as exc:
+            if not _busy(exc):
+                raise
+            # The job is already queued (and may have spent quota): keep waiting.
+            if last != BUSY_MESSAGE:
+                _progress(f"{BUSY_MESSAGE}; still waiting for job {job_id}.")
+                last = BUSY_MESSAGE
 
 
 def _job_result(session: _Session, job_id: str) -> dict[str, Any]:
@@ -642,6 +655,9 @@ def _generate(session: _Session) -> dict[str, Any]:
         raise Failure(f"Cancelled with Ctrl-C; {len(result['takes'])} take(s) were saved.", result)
     except CheckerUnavailable as exc:
         raise Failure(_checker_message(exc), _job_result(session, job_id)) from exc
+    except (ValueError, OSError) as exc:
+        raise Failure(f"Job {job_id} was queued, but waiting for it failed: {exc}. "
+                      f"See it with: status --job {job_id}", {"job": {"id": job_id}}) from exc
     result = _job_result(session, job_id)
     status = result["job"]["status"]
     if status != "completed":
@@ -679,9 +695,11 @@ def _rate(session: _Session) -> dict[str, Any]:
     args = session.args
     if args.rating is None and not args.clear and args.note is None:
         raise UsageError("Give --rating, --clear or --note.")
-    take = _find(session.snapshot()["candidates"], args.take, "take")
-    rating = None if args.clear else args.rating if args.rating is not None else take.get("rating")
-    body: dict[str, Any] = {"candidate_id": args.take, "rating": rating}
+    _find(session.snapshot()["candidates"], args.take, "take")
+    # Send only what was asked, so a rating or note set in Studio meanwhile is kept.
+    body: dict[str, Any] = {"candidate_id": args.take}
+    if args.clear or args.rating is not None:
+        body["rating"] = None if args.clear else args.rating
     if args.note is not None:
         body["note"] = args.note
     session.core.rate(body)
@@ -810,7 +828,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
     except (UsageError, ValueError) as exc:
         emit({}, str(exc))
-        return 2
+        return 1 if _busy(exc) else 2
     except Failure as exc:
         emit(exc.payload, str(exc))
         return 1

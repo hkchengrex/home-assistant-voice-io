@@ -204,7 +204,8 @@ class FakeCore:
     def rate(self, payload):
         self._call("rate", payload)
         take = self._item("candidates", payload["candidate_id"])
-        take["rating"] = payload["rating"]
+        if "rating" in payload:
+            take["rating"] = payload["rating"]
         if "note" in payload:
             take["note"] = payload["note"]
         self._bump()
@@ -666,6 +667,31 @@ def test_generate_reports_waiting_and_progress_on_stderr(env, capsys):
     assert document["job"]["status"] == "completed"
 
 
+def test_a_busy_workspace_while_waiting_keeps_the_queued_job(env, capsys):
+    from ha_voice.workspace_lock import BUSY_MESSAGE
+
+    env["wait_effects"] += [ValueError(BUSY_MESSAGE), PermissionError("held")]
+    code, document, err = responses(env, capsys, "generate", "--group", "welcome", "--text", "おかえりなさい。")
+    assert code == 0 and document["job"]["status"] == "completed"
+    assert err.count(BUSY_MESSAGE) == 1 and len(calls(env, "wait")) == 3
+
+    env["wait_effects"].append(ValueError("Item not found"))
+    code, document, _ = responses(env, capsys, "generate", "--group", "welcome", "--text", "おかえりなさい。")
+    assert code == 1  # a failure after the job was queued, not a usage error
+    assert document["job"]["id"] and "status --job" in document["error"]
+
+
+def test_a_busy_workspace_is_a_failure_not_a_usage_error(env, capsys, monkeypatch):
+    from ha_voice.workspace_lock import BUSY_MESSAGE
+
+    def busy(self, since=None):
+        raise ValueError(BUSY_MESSAGE)
+
+    monkeypatch.setattr(FakeCore, "snapshot", busy)
+    code, document, _ = responses(env, capsys, "status")
+    assert code == 1 and document["error"] == BUSY_MESSAGE
+
+
 def test_ctrl_c_requests_cancel_and_exits_1_with_what_was_saved(env, capsys):
     env["wait_effects"].append(KeyboardInterrupt())
     code, document, err = responses(env, capsys, "generate", "--group", "welcome", "--text", "おかえりなさい。",
@@ -761,7 +787,7 @@ def test_rate_and_note(env, capsys):
     assert document["take"]["rating"] == 4
 
     code, document, _ = responses(env, capsys, "rate", "--take", PENDING_TAKE, "--note", "少し速い")
-    assert calls(env, "rate")[-1] == ({"candidate_id": PENDING_TAKE, "rating": 4, "note": "少し速い"},)
+    assert calls(env, "rate")[-1] == ({"candidate_id": PENDING_TAKE, "note": "少し速い"},)  # rating untouched
     assert (document["take"]["rating"], document["take"]["note"]) == (4, "少し速い")
 
     code, document, _ = responses(env, capsys, "rate", "--take", PENDING_TAKE, "--clear", "--note", "")

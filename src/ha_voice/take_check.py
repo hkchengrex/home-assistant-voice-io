@@ -307,11 +307,14 @@ class _WhisperTranscriber:
         except ImportError as exc:
             raise CheckerUnavailable(INSTALL_HINT) from exc
         compute_type = "int8" if device == "cpu" else "float16"
+        options = {"device": device, "compute_type": compute_type, "cpu_threads": cpu_threads,
+                   "num_workers": 1}
         try:
-            self._model = WhisperModel(
-                ASR_MODEL, device=device, compute_type=compute_type,
-                cpu_threads=cpu_threads, num_workers=1,
-            )
+            try:
+                # Use the cached model without asking Hugging Face; download only once.
+                self._model = WhisperModel(ASR_MODEL, local_files_only=True, **options)
+            except Exception:
+                self._model = WhisperModel(ASR_MODEL, **options)
         except Exception as exc:  # download, CTranslate2 or CUDA failure
             raise CheckerUnavailable(
                 f"Could not load faster-whisper {ASR_MODEL} on {device}: {exc}"

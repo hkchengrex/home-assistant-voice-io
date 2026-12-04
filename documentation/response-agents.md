@@ -62,8 +62,9 @@ line or replace each trailing `\` with a backtick.
   output is plain text for people.
 - Exit code `0`: success. `2`: a usage or validation error; nothing was changed or spent;
   the JSON is `{"workspace": ..., "error": "..."}`. `1`: a remote or system failure (the
-  Space failed, the checker could not load, Ctrl-C); the JSON has `"error"` and, for
-  `generate`, the job and the takes that were saved.
+  Space failed, the checker could not load, the workspace stayed busy, Ctrl-C); the JSON
+  has `"error"` and, for `generate`, the job and the takes that were saved. While
+  `generate` waits for its job, a briefly busy workspace only delays it.
 - A take whose check failed is **not** an error: `generate` still exits 0.
 - Nothing is interactive. Japanese text is printed as UTF-8; if the console cannot
   show it, set `PYTHONUTF8=1`. JSON then falls back to `\u` escapes and stays valid.

@@ -1209,7 +1209,7 @@
     if (note === take.note) { ui.notes.delete(id); return; }
     if (note.length > 500) { notice("Notes are limited to 500 characters.", true); return; }
     queue(async () => {
-      await post("rate", {candidate_id: id, rating: currentTake(id)?.rating ?? null, note});
+      await post("rate", {candidate_id: id, note});  // leaves the rating alone, even if set elsewhere meanwhile
       if (ui.notes.get(id) === note) ui.notes.delete(id);
       cards.delete(id);
       render();

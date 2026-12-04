@@ -54,7 +54,7 @@ from .drama_generation import (
 from .reference_audio import normalize_reference_audio
 from .take_check import ASR_DEVICES, SOUND_TAGS, CheckerUnavailable
 from .voice_generation import _atomic_copy
-from .workspace_lock import WorkspaceLock
+from .workspace_lock import BUSY_MESSAGE, WorkspaceLock
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,9 @@ _UNFINISHED_JOBS = {"queued", "running"}
 # Checker status and process changes are not data changes, so they do not move the
 # revision; a poll with an unchanged revision still gets them for this long.
 _VOLATILE_GRACE_SECONDS = 10.0
+# How long a job keeps retrying a write the lock or the file system refused for a
+# moment (a busy lock, or an indexer or antivirus holding workspace.json).
+_JOB_WRITE_RETRY_SECONDS = 120.0
 
 
 def _now() -> str:
@@ -575,8 +578,12 @@ class ResponseStudio:
             if key != self._volatile_key:
                 self._volatile_key = key
                 self._volatile_changed = time.monotonic()
-            if (since_revision == self.data["revision"]
-                    and time.monotonic() - self._volatile_changed > _VOLATILE_GRACE_SECONDS):
+            # A page polling Studio also needs process and checker changes, which do not
+            # move the revision; a one-shot CLI call has no earlier view to compare, so
+            # only the revision counts there.
+            quiet = (self.kind == "cli"
+                     or time.monotonic() - self._volatile_changed > _VOLATILE_GRACE_SECONDS)
+            if since_revision == self.data["revision"] and quiet:
                 return None
             result = deepcopy(self.data)
         result["groups"] = [
@@ -1019,15 +1026,18 @@ class ResponseStudio:
         generator = None
         try:
             while True:
-                with self._edit():
+                def plan() -> Any:
                     job = self._own_job(job_id, owner)
                     if job is None:
-                        return
+                        return None
                     if job["cancel_requested"] or job["completed"] >= job["total"]:
                         status = "cancelled" if job["completed"] < job["total"] else "completed"
                         job.update(status=status, finished_at=_now(), owner=None)
-                        return
-                    chunk = self._plan_chunk(job)
+                        return None
+                    return self._plan_chunk(job)
+                chunk = self._job_edit(plan)
+                if chunk is None:
+                    return
                 if generator is None:
                     generator = self.generator_factory()
                 batch = generator.generate_batch(
@@ -1036,21 +1046,22 @@ class ResponseStudio:
                 )
                 space = getattr(generator, "space_id", DEFAULT_DRAMA_SPACE_ID)
                 candidates, created = self._store_audio(chunk, batch, space)
+                def store() -> None:
+                    job = self._own_job(job_id, owner)
+                    if job is None or job["completed"] != chunk.start:
+                        raise _Abandoned
+                    for candidate in candidates:
+                        candidate["job_id"] = job_id
+                        self.data["candidates"].append(deepcopy(candidate))
+                        if candidate["replaces"]:
+                            try:
+                                replaced = self._find("candidates", candidate["replaces"])
+                            except ValueError:
+                                continue
+                            replaced["replacement_id"] = candidate["id"]
+                    job["completed"] += len(candidates)
                 try:
-                    with self._edit():
-                        job = self._own_job(job_id, owner)
-                        if job is None or job["completed"] != chunk.start:
-                            raise _Abandoned
-                        for candidate in candidates:
-                            candidate["job_id"] = job_id
-                            self.data["candidates"].append(candidate)
-                            if candidate["replaces"]:
-                                try:
-                                    replaced = self._find("candidates", candidate["replaces"])
-                                except ValueError:
-                                    continue
-                                replaced["replacement_id"] = candidate["id"]
-                        job["completed"] += len(candidates)
+                    self._job_edit(store)
                 except BaseException:
                     for path in created:
                         path.unlink(missing_ok=True)
@@ -1059,15 +1070,37 @@ class ResponseStudio:
         except _Abandoned:
             return
         except Exception as exc:
+            def record_failure() -> None:
+                job = self._own_job(job_id, owner)
+                if job is not None:
+                    job.update(status="failed", error=_message(exc), finished_at=_now(), owner=None)
             try:
-                with self._edit():
-                    job = self._own_job(job_id, owner)
-                    if job is not None:
-                        job.update(status="failed", error=_message(exc), finished_at=_now(), owner=None)
+                self._job_edit(record_failure, seconds=None)
             except Exception:
                 logger.exception("Could not record a failed response job")
         finally:
             self._wake_jobs.set()
+
+    def _job_edit(self, change: Any, *, seconds: float | None = _JOB_WRITE_RETRY_SECONDS) -> Any:
+        """``change()`` inside ``_edit``, retried while the lock or the file is briefly refused.
+
+        A job has often spent Space quota by the time it writes, so a moment of lock
+        contention or a held ``workspace.json`` must not fail it. ``seconds=None``
+        retries until the process closes (used to record a failure, so a job is never
+        left running with a live owner).
+        """
+        deadline = None if seconds is None else time.monotonic() + seconds
+        while True:
+            try:
+                with self._edit():
+                    return change()
+            except Exception as exc:
+                transient = isinstance(exc, PermissionError) or (
+                    isinstance(exc, ValueError) and str(exc) == BUSY_MESSAGE)
+                if (not transient or self._stop.is_set()
+                        or (deadline is not None and time.monotonic() >= deadline)):
+                    raise
+            self._stop.wait(0.5)
 
     def cancel(self, job_id: str) -> dict[str, Any]:
         """A queued job is cancelled now; a running one stops after its chunk in flight."""

@@ -524,13 +524,16 @@ def test_missing_tokenizer_raises_checker_unavailable(monkeypatch, tmp_path):
         take_check._tagger.cache_clear()
 
 
-def _fake_faster_whisper(monkeypatch, *, fail=False, run_fail=False):
-    created = {"runs": 0}
+def _fake_faster_whisper(monkeypatch, *, fail=False, run_fail=False, cached=True):
+    created = {"runs": 0, "loads": []}
 
     class WhisperModel:
         def __init__(self, model, **kwargs):
+            created["loads"].append(kwargs.pop("local_files_only", False))
             if fail:
                 raise RuntimeError("no CUDA driver")
+            if created["loads"][-1] and not cached:
+                raise RuntimeError("not in the local cache")
             created.update(model=model, init=kwargs)
 
         def transcribe(self, audio, **kwargs):
@@ -557,6 +560,7 @@ def test_whisper_transcriber_loads_now_on_cpu_with_fixed_decoding(monkeypatch):
                                "num_workers": 1}
     assert transcriber.name == "faster-whisper:large-v3:cpu:int8"
     assert created["runs"] == 0  # no warm-up on CPU
+    assert created["loads"] == [True]  # cached model: Hugging Face is not contacted
     transcript = transcriber.transcribe(np.zeros(16_000, dtype=np.float32), 16_000)
     assert transcript == Transcript("はい。", (Segment(0.0, 0.8, "はい。", 0.02, -0.1),))
     assert created["options"] == {
@@ -565,6 +569,12 @@ def test_whisper_transcriber_loads_now_on_cpu_with_fixed_decoding(monkeypatch):
     }
     with pytest.raises(ValueError):
         transcriber.transcribe(np.zeros(100, dtype=np.float32), 24_000)
+
+
+def test_whisper_transcriber_downloads_only_when_the_model_is_not_cached(monkeypatch):
+    created = _fake_faster_whisper(monkeypatch, cached=False)
+    assert whisper_transcriber().name == "faster-whisper:large-v3:cpu:int8"
+    assert created["loads"] == [True, False]
 
 
 def test_whisper_transcriber_cuda_is_opt_in_and_load_failures_are_unavailable(monkeypatch):

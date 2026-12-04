@@ -487,6 +487,29 @@ def test_failure_keeps_completed_chunks_and_retry_does_only_the_rest(workspace):
         studio.generate(request(studio, retry_job_id=retry["id"]))
 
 
+def test_a_briefly_held_workspace_file_does_not_discard_a_paid_chunk(workspace, monkeypatch):
+    import ha_voice.response_studio as module
+
+    studio, generator, _ = workspace
+    replace, held = module._replace, {"left": 0, "refused": 0}
+
+    def flaky(source, destination):
+        if held["left"]:
+            held["left"] -= 1
+            held["refused"] += 1
+            raise PermissionError("held by a scanner")
+        replace(source, destination)
+
+    monkeypatch.setattr(module, "_replace", flaky)
+    # More refusals than one save retries, so storing the chunk fails once and is retried.
+    generator.during = lambda _generator: held.update(left=15)
+    job = run(studio, request(studio, phrase_ids=add_lines(studio, LINES[:1])))
+    assert held["refused"] == 15
+    assert job["status"] == "completed" and len(takes_of(studio, job["id"])) == job["total"]
+    assert all((studio.directory / "candidates" / f"{t['id']}.wav").exists()
+               for t in takes_of(studio, job["id"]))
+
+
 def test_duplicate_request_does_not_charge_for_another_job(workspace):
     studio, generator, _ = workspace
     payload = request(studio)
@@ -756,6 +779,16 @@ def test_snapshot_since_revision(workspace):
     assert studio.snapshot(revision)["revision"] == revision + 1
     with pytest.raises(ValueError):
         studio.snapshot("1")
+
+
+def test_a_fresh_cli_process_reports_an_unchanged_revision(tmp_path):
+    make_studio(tmp_path, create=True).close()
+    cli = make_studio(tmp_path, kind="cli")
+    try:
+        revision = cli.snapshot()["revision"]
+        assert cli.snapshot(revision) is None  # no 10 s grace for one-shot CLI calls
+    finally:
+        cli.close()
 
 
 def test_close_hands_back_this_process_work(tmp_path):
