@@ -50,6 +50,8 @@ nav:
       - Connect an automation: integrations.md
       - Generate response audio: response-generation.md
       - Review response takes: response-studio.md
+      - Generate responses as an agent: response-agents.md
+      - Take checking: take-checking.md
       - Configuration: configuration.md
       - Deploy on your platform: deployment.md
   - Reference:
