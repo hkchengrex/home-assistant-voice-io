@@ -47,10 +47,19 @@ temperature, top-p, top-k (at most 100), maximum frames per line (at most 1024,
 about 47.5 s), a base seed (-1 draws one), and up to three reference clips (at
 most 30 s each) with their exact transcripts.
 
+A line can carry its own caption: send its item as `{"text": "...", "caption":
+"..."}` instead of a string. That caption replaces the request's for this line,
+and an empty one means none, so lines with different captions decode together in
+one request at no extra cost:
+
+```json
+["おかえり。", {"text": "おかえり。", "caption": "元気な声"}, {"text": "おかえり。", "caption": ""}]
+```
+
 It returns 44.1 kHz mono PCM16 WAV files in input order and a JSON report with
 reference-encoding, generation and GPU-task seconds, a `profile` of the decoding
 phases, the GPU seconds reserved, the seconds spent getting a GPU
-(`allocation_seconds`), and each line's seed, frame count and finish reason
+(`allocation_seconds`), and each line's seed, caption, frame count and finish reason
 (`eos`, or `length` when cut off by the frame limit). Validation happens before
 allocation, and both endpoints share a one-job queue.
 
@@ -151,6 +160,8 @@ voice-io drama-generate --text-file lines.txt --output-dir drama-candidates `
 ```
 
 This only downloads candidates and a JSON report for review; it never publishes to
-a playback library. The client fetches the clips of a batch over shared
+a playback library. `--caption` applies to every line; from Python,
+`HuggingFaceDramaGenerator.generate_batch(captions=[...])` gives lines their own
+(one entry per line: a caption, `""` for none, or `None` for the shared one). The client fetches the clips of a batch over shared
 connections, several at a time. Asset processing trims and normalizes but keeps the
 44.1 kHz rate, so resample approved takes first if a library expects another rate.

@@ -1,3 +1,4 @@
+import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from ha_voice.drama_generation import (
     DramaReference,
     DramaSettings,
     HuggingFaceDramaGenerator,
+    max_lines_per_call,
 )
 from ha_voice.voice_generation import GeneratedBatch, VoiceGenerationError
 
@@ -198,6 +200,62 @@ def test_caption_cannot_contain_brackets():
         _generator(FakeClient()).generate_batch(
             texts=["一"], settings=DramaSettings(caption="[優しく]穏やかな声"),
         )
+
+
+def test_lines_may_carry_their_own_caption(tmp_path):
+    out = [str(_wav(tmp_path / f"{name}.wav")) for name in "abc"]
+    client = FakeClient(_done(out))
+    _generator(client).generate_batch(
+        texts=["一", "二", "三"], settings=DramaSettings(caption="優しく"),
+        captions=[None, " 元気に ", ""],
+    )
+    args = client.calls[0][0]
+    # A line without its own caption stays a plain string and uses the shared one.
+    assert args[0] == ["一", {"text": "二", "caption": "元気に"}, {"text": "三", "caption": ""}]
+    assert args[1] == "優しく"
+
+
+@pytest.mark.parametrize("captions, message", [
+    (["a"], "one entry per text"),
+    ("ab", "one entry per text"),
+    ([None, "[優しく]"], "caption of line 2 cannot contain square brackets"),
+    (["x" * 301, None], "caption of line 1 is limited"),
+    ([3, None], "caption of line 1 must be text"),
+])
+def test_malformed_line_captions_are_rejected_before_upload(captions, message):
+    client = FakeClient()
+    with pytest.raises(ValueError, match=message):
+        _generator(client).generate_batch(texts=["一", "二"], captions=captions)
+    assert client.calls == []
+
+
+def test_line_captions_count_towards_the_space_budget_as_the_space_counts_them():
+    spec = importlib.util.spec_from_file_location(
+        "drama_space_batch_api_budget", ROOT / "deploy/huggingface/drama3-japanese/batch_api.py"
+    )
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    texts, transcripts, seconds = ["あ" * 20] * 16, ["t" * 100], 20.0
+    outcomes = set()
+    for position in (0, 5, 13, 15):
+        captions = [None] * 16
+        captions[position] = "c" * 300
+        sent = ["shared" if own is None else own for own in captions]
+        expected = 0
+        for size in range(1, 17):
+            try:
+                api.gpu_seconds(texts[:size], 1024, transcripts, seconds, captions=sent[:size])
+            except ValueError:
+                continue
+            expected = size
+        assert max_lines_per_call(
+            texts, 1024, transcripts, seconds, caption=" shared ", captions=captions
+        ) == expected
+        outcomes.add(expected)
+    # The long caption costs only once the group reaches its line.
+    assert outcomes == {12, 13, 15}
+    with pytest.raises(ValueError, match="one entry per text"):
+        max_lines_per_call(texts, 512, captions=["a"])
 
 
 def test_three_references_fill_every_slot_in_order(tmp_path):

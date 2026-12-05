@@ -24,13 +24,24 @@ def validate(texts=("こんにちは。",), caption="", temperature=1.0, top_p=0
 
 
 def test_validation_cleans_texts_and_drops_empty_reference_slots():
-    texts, caption, pairs = validate(
+    texts, captions, pairs = validate(
         texts=[" 一。 ", "二。"], caption=" 優しく ",
         references=[("a.wav", " 書き起こし "), (None, ""), (None, None)],
     )
     assert texts == ["一。", "二。"]
-    assert caption == "優しく"
+    assert captions == ["優しく", "優しく"]
     assert pairs == [("a.wav", "書き起こし")]
+
+
+def test_an_item_may_carry_its_own_caption():
+    items = [
+        "一。", {"text": " 二。 ", "caption": " 元気に "}, {"text": "三。", "caption": ""},
+        {"text": "四。"}, {"text": "五。", "caption": None},
+    ]
+    texts, captions, _ = validate(texts=items, caption="優しく")
+    assert texts == ["一。", "二。", "三。", "四。", "五。"]
+    assert captions == ["優しく", "元気に", "", "優しく", "優しく"]
+    assert items[1] == {"text": " 二。 ", "caption": " 元気に "}  # the request is not altered
 
 
 @pytest.mark.parametrize("kwargs, message", [
@@ -50,6 +61,13 @@ def test_validation_cleans_texts_and_drops_empty_reference_slots():
     ({"references": [("a.wav", "t")] * 4}, "at most 3"),
     ({"texts": ["<|speaker:1|> x"]}, "Speaker tags"),
     ({"caption": "[優しく]穏やか"}, "square brackets"),
+    ({"texts": [{"text": "x", "caption": "[優しく]"}]}, "caption of item 1 cannot contain square"),
+    ({"texts": ["x", {"text": "x", "caption": "c" * 301}]}, "caption of item 2 is limited"),
+    ({"texts": [{"text": "x", "caption": 3}]}, "caption of item 1 must be a string"),
+    ({"texts": [{"text": "x", "caption": "<|speaker:1|>"}]}, "Speaker tags"),
+    ({"texts": [{"text": "x", "seed": 3}]}, "Item 1 may hold only"),
+    ({"texts": [{"caption": "c"}]}, "non-empty"),
+    ({"texts": [["x"]]}, "non-empty"),
 ])
 def test_validation_rejects_unbounded_or_malformed_requests(kwargs, message):
     with pytest.raises(ValueError, match=message):
@@ -67,6 +85,15 @@ def test_gpu_allocation_covers_every_line_running_to_the_frame_limit():
     # Every line carries the caption, so a long one also costs rounds.
     assert batch.gpu_seconds(["a"] * 16, 512, caption="c" * 300) > one_round
     assert batch.gpu_seconds(["a"] * 16, 512, caption="   ") == one_round
+    # The longest line with its own caption decides, not the request's caption.
+    own = [""] * 15 + ["c" * 300]
+    assert batch.gpu_seconds(["a"] * 16, 512, caption="unused", captions=own) == batch.gpu_seconds(
+        ["a"] * 16, 512, caption="c" * 300
+    )
+    assert batch.gpu_seconds(["a" * 300] + ["a"] * 15, 300, captions=own) < batch.gpu_seconds(
+        ["a" * 300] * 16, 300, caption="c" * 300
+    )
+    assert batch.gpu_seconds(["a"] * 16, 512, captions=[""] * 16) == one_round
     with pytest.raises(ValueError, match="send fewer lines or lower max_frames"):
         batch.gpu_seconds(["a"] * 32, 1024, transcripts, 90.0)
 
@@ -80,20 +107,20 @@ class Recorder:
         self.encoded.append(audio)
         return f"tokens:{audio}"
 
-    def synthesize(self, texts, caption, transcripts, tokens, temperature, top_p, top_k, frames, seeds):
-        self.calls.append((texts, caption, transcripts, tokens, seeds))
+    def synthesize(self, texts, captions, transcripts, tokens, temperature, top_p, top_k, frames, seeds):
+        self.calls.append((texts, captions, transcripts, tokens, seeds))
         return [(np.full(4410 * len(text), 0.5), "eos", 3) for text in texts], {"steps": 3}
 
 
 def test_batch_encodes_references_once_and_synthesizes_lines_together():
     recorder = Recorder()
     audio, metrics = batch.generate_batch(
-        ["一", "二二"], "cap", 1.0, 0.9, 30, 512, 7, [("r1.wav", "t1"), ("r2.wav", "t2")],
+        ["一", "二二"], ["cap", ""], 1.0, 0.9, 30, 512, 7, [("r1.wav", "t1"), ("r2.wav", "t2")],
         encode_reference=recorder.encode, synthesize=recorder.synthesize, sample_rate=44100,
     )
     assert recorder.encoded == ["r1.wav", "r2.wav"]
     assert recorder.calls == [
-        (["一", "二二"], "cap", ["t1", "t2"], ["tokens:r1.wav", "tokens:r2.wav"], [7, 8])
+        (["一", "二二"], ["cap", ""], ["t1", "t2"], ["tokens:r1.wav", "tokens:r2.wav"], [7, 8])
     ]
     assert metrics["profile"] == {"steps": 3}
     assert [a.dtype for a in audio] == [np.dtype("<i2")] * 2
@@ -101,15 +128,17 @@ def test_batch_encodes_references_once_and_synthesizes_lines_together():
     assert metrics["count"] == 2 and metrics["status"] == "done"
     assert metrics["sample_rate"] == 44100 and metrics["references"] == 2
     assert [item["audio_seconds"] for item in metrics["items"]] == [0.1, 0.2]
+    assert metrics["items"][0]["caption"] == "cap"
     assert metrics["items"][1] == {
-        "index": 1, "seed": 8, "finish_reason": "eos", "frames": 3, "audio_seconds": 0.2,
+        "index": 1, "seed": 8, "caption": "", "finish_reason": "eos", "frames": 3,
+        "audio_seconds": 0.2,
     }
 
 
 def test_random_seed_is_drawn_once_for_the_batch():
     recorder = Recorder()
     _, metrics = batch.generate_batch(
-        ["一", "二"], "", 1.0, 0.9, 30, 512, -1, [],
+        ["一", "二"], ["", ""], 1.0, 0.9, 30, 512, -1, [],
         encode_reference=recorder.encode, synthesize=recorder.synthesize,
         sample_rate=44100, draw_seed=lambda: batch.MAX_SEED,
     )
@@ -123,6 +152,6 @@ def test_invalid_model_audio_is_rejected():
 
     with pytest.raises(RuntimeError, match="line 1"):
         batch.generate_batch(
-            ["一"], "", 1.0, 0.9, 30, 512, 0, [],
+            ["一"], [""], 1.0, 0.9, 30, 512, 0, [],
             encode_reference=lambda audio: audio, synthesize=silent, sample_rate=44100,
         )

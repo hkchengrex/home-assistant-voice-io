@@ -172,8 +172,8 @@ def encode_reference(audio):
     return torch.from_numpy(reference_codes[digest])
 
 
-def generate_lines(texts, caption, transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds):
-    """Generate the lines together.
+def generate_lines(texts, captions, transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds):
+    """Generate the lines together, each with its own caption.
 
     Returns [(waveform, finish_reason, frame_count)] in input order and a timing profile.
     """
@@ -181,7 +181,7 @@ def generate_lines(texts, caption, transcripts, prompt_tokens, temperature, top_
     if decoder is None:
         decoder = BatchedDrama3(model)
     prompts = []
-    for text in texts:
+    for text, caption in zip(texts, captions):
         user_text = (
             f"<|speaker:0|> [{caption}] {text}" if caption.strip() else f"<|speaker:0|> {text}"
         )
@@ -194,8 +194,9 @@ def generate_lines(texts, caption, transcripts, prompt_tokens, temperature, top_
                 prompt_tokens=prompt_tokens,
             )
         )
-    # Rows before the line's own turn: the same for every line and request that
-    # use these references. The prompt builder tokenizes each literal on its own.
+    # Rows before the line's own turn (measured on the last line): the same for
+    # every line and request that use these references. The prompt builder
+    # tokenizes each literal on its own.
     own_rows = sum(
         len(model.tokenizer.encode(literal).ids)
         for literal in (user_text, DRAMA3_MESSAGE_END, DRAMA3_GENERATION_START)
@@ -241,7 +242,7 @@ def generate_lines(texts, caption, transcripts, prompt_tokens, temperature, top_
 @spaces.GPU(duration=lambda *args: args[-1], size="large")
 @torch.inference_mode()
 def gpu_task(
-    texts, caption, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
+    texts, captions, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
 ):
     """Returns generate_batch's result and the codes of the references it used.
 
@@ -256,7 +257,7 @@ def gpu_task(
         next(codec.parameters()).device,
     )
     audios, metrics = generate_batch(
-        texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
+        texts, captions, temperature, top_p, top_k, max_frames, seed, pairs,
         encode_reference=encode_reference,
         synthesize=generate_lines,
         sample_rate=codec.sample_rate,
@@ -268,8 +269,11 @@ def gpu_task(
     return audios, metrics, {digest: reference_codes[digest] for digest in digests}
 
 
-def synthesize_gpu(texts, caption, temperature, top_p, top_k, max_frames, seed, pairs):
-    """Run the lines in one GPU task, handing it the references encoded before."""
+def synthesize_gpu(texts, captions, temperature, top_p, top_k, max_frames, seed, pairs):
+    """Run the lines in one GPU task, handing it the references encoded before.
+
+    ``captions`` holds each line's caption.
+    """
     started = time.perf_counter()
     digests = [file_digest(audio) for audio, _ in pairs]
     known = {d: reference_codes[d] for d in digests if d in reference_codes}
@@ -278,10 +282,10 @@ def synthesize_gpu(texts, caption, temperature, top_p, top_k, max_frames, seed, 
         int(max_frames),
         [transcript for _, transcript in pairs],
         sum(sf.info(audio).duration for audio, _ in pairs),
-        caption=caption,
+        captions=captions,
     )
     audios, metrics, codes = gpu_task(
-        texts, caption, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
+        texts, captions, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
     )
     for digest, value in codes.items():
         reference_codes.pop(digest, None)  # most recently used last
@@ -326,7 +330,7 @@ def synthesize(text, caption, temperature, top_p, top_k, max_frames, seed, *refe
     try:
         validate_texts(text, caption, [t for _, t in pairs])
         audios, metrics = synthesize_gpu(
-            [text], caption, temperature, top_p, top_k, int(max_frames), int(seed), pairs
+            [text], [caption], temperature, top_p, top_k, int(max_frames), int(seed), pairs
         )
     except ValueError as error:
         raise gr.Error(str(error)) from error
@@ -405,7 +409,7 @@ if __name__ == "__main__":
     started = time.monotonic()
     try:
         # Loads the model onto the GPU once and compiles the decode kernels to disk.
-        synthesize_gpu(["こんにちは。"] * 8, "", 1.0, 0.9, 30, 512, 42, [])
+        synthesize_gpu(["こんにちは。"] * 8, [""] * 8, 1.0, 0.9, 30, 512, 42, [])
         logger.info("GPU warmup completed in {:.1f}s", time.monotonic() - started)
     except Exception:  # noqa: BLE001
         logger.exception(

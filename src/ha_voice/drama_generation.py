@@ -154,16 +154,22 @@ def _check_number(name: str, value: Any, low: float, high: float, *, integer: bo
         raise ValueError(f"{name} is out of range ({low}–{high})")
 
 
+def _check_caption(caption: Any, name: str = "caption") -> None:
+    if not isinstance(caption, str):
+        raise ValueError(f"{name} must be text")
+    if len(caption.strip()) > 300:
+        raise ValueError(f"{name} is limited to 300 characters")
+    if "[" in caption or "]" in caption:
+        raise ValueError(f"{name} cannot contain square brackets; put inline tags in the text")
+
+
 def validate_settings(settings: DramaSettings) -> None:
     _check_number("temperature", settings.temperature, 0, 2, low_open=True)
     _check_number("top_p", settings.top_p, 0, 1, low_open=True)
     _check_number("top_k", settings.top_k, 1, 100, integer=True)
     _check_number("max_frames", settings.max_frames, 1, MAX_FRAMES, integer=True)
     _check_number("seed", settings.seed, -1, MAX_SEED, integer=True)
-    if len(settings.caption.strip()) > 300:
-        raise ValueError("caption is limited to 300 characters")
-    if "[" in settings.caption or "]" in settings.caption:
-        raise ValueError("caption cannot contain square brackets; put inline tags in the text")
+    _check_caption(settings.caption)
 
 
 # A copy of the Space's GPU budget (deploy/huggingface/drama3-japanese/batch_api.py,
@@ -177,9 +183,9 @@ _GPU_CODEC_SECONDS_PER_FRAME = 0.001
 
 
 def _fits_gpu_budget(texts: Sequence[str], max_frames: int, transcripts: Sequence[str],
-                     reference_seconds: float, caption: str) -> bool:
-    caption_chars = len(caption) + 3 if caption.strip() else 0
-    line_chars = max(map(len, texts)) + caption_chars
+                     reference_seconds: float, captions: Sequence[str]) -> bool:
+    line_chars = max(len(text) + (len(caption) + 3 if caption else 0)
+                     for text, caption in zip(texts, captions))
     text_rows = 64 + 2 * (sum(map(len, transcripts)) + line_chars)
     rows = text_rows + reference_seconds * _GPU_FRAMES_PER_SECOND + max_frames
     layout = next((layout for layout in _GPU_DECODE_LAYOUTS if rows <= layout[0]), None)
@@ -197,24 +203,35 @@ def _fits_gpu_budget(texts: Sequence[str], max_frames: int, transcripts: Sequenc
 
 def max_lines_per_call(
     texts: Sequence[str], max_frames: int, transcripts: Sequence[str] = (),
-    reference_seconds: float = 0.0, *, caption: str = "", limit: int = MAX_LINES_PER_CALL,
+    reference_seconds: float = 0.0, *, caption: str = "",
+    captions: Sequence[str | None] | None = None, limit: int = MAX_LINES_PER_CALL,
 ) -> int:
     """How many of the leading ``texts`` one Space call accepts within its GPU budget.
 
     The largest ``n`` ≤ ``limit`` whose first ``n`` lines the Space's budget accepts
-    (texts, caption and transcripts counted stripped, as sent). Raises ValueError
-    when no leading group fits, not even the first line alone.
+    (texts, captions and transcripts counted stripped, as sent). ``captions`` is as
+    in ``HuggingFaceDramaGenerator.generate_batch``. Raises ValueError when no
+    leading group fits, not even the first line alone.
     """
     texts = [text.strip() for text in texts]
     transcripts = [transcript.strip() for transcript in transcripts]
-    caption = caption.strip()
+    own = _line_captions(len(texts), caption, captions)
     for size in range(min(limit, len(texts)), 0, -1):
-        if _fits_gpu_budget(texts[:size], max_frames, transcripts, reference_seconds, caption):
+        if _fits_gpu_budget(texts[:size], max_frames, transcripts, reference_seconds, own[:size]):
             return size
     raise ValueError(
         "These references and max_frames are too long for one Space call; "
         "use shorter or fewer references, or lower max_frames"
     )
+
+
+def _line_captions(count: int, caption: str, captions: Sequence[str | None] | None) -> list[str]:
+    """Each line's caption, stripped: its own, or ``caption`` where it has none."""
+    if captions is None:
+        return [caption.strip()] * count
+    if isinstance(captions, (str, bytes)) or len(captions) != count:
+        raise ValueError("captions must hold one entry per text")
+    return [(caption if own is None else own).strip() for own in captions]
 
 
 def _check_brackets(text: str, location: str) -> None:
@@ -289,11 +306,14 @@ class HuggingFaceDramaGenerator:
     def generate_batch(
         self, *, texts: Sequence[str], references: Sequence[DramaReference] = (),
         settings: DramaSettings | None = None, consent_to_upload: bool = False,
+        captions: Sequence[str | None] | None = None,
     ) -> GeneratedBatch:
         """Download 1–32 candidate clips (44.1 kHz PCM16 WAV) in input order.
 
-        Lines share the caption, references and sampling settings; each line gets
-        its own seed (base seed + index), reported in ``remote_metrics``.
+        Lines share the references and sampling settings; each line gets its own
+        seed (base seed + index), reported in ``remote_metrics``. ``captions``
+        gives lines their own caption: one entry per text, a caption ("" for
+        none) or None to use ``settings.caption``.
         """
         if references and not consent_to_upload:
             raise ValueError("Uploading reference voice audio requires explicit consent")
@@ -314,6 +334,19 @@ class HuggingFaceDramaGenerator:
             raise ValueError(f"Use at most {MAX_REFERENCES} references")
         settings = settings or DramaSettings()
         validate_settings(settings)
+        if captions is not None:
+            if isinstance(captions, (str, bytes)) or len(captions) != len(lines):
+                raise ValueError("captions must hold one entry per text")
+            for index, own in enumerate(captions, start=1):
+                if own is not None:
+                    _check_caption(own, f"The caption of line {index}")
+            # Lines without their own caption stay plain strings.
+            items: list[Any] = [
+                text if own is None else {"text": text, "caption": own.strip()}
+                for text, own in zip(lines, captions)
+            ]
+        else:
+            items = lines
         slots: list[Any] = []
         for reference in references:
             audio = Path(reference.audio).expanduser().resolve()
@@ -324,7 +357,7 @@ class HuggingFaceDramaGenerator:
             slots.extend([self.file_wrapper(str(audio)), reference.transcript.strip()])
         slots.extend([None, ""] * (MAX_REFERENCES - len(references)))
         remote = self._predict(
-            lines, settings.caption.strip(), float(settings.temperature),
+            items, settings.caption.strip(), float(settings.temperature),
             float(settings.top_p), int(settings.top_k), int(settings.max_frames),
             int(settings.seed), *slots,
         )

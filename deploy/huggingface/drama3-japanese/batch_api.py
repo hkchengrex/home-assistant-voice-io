@@ -2,7 +2,8 @@
 
 A batch shares one GPU allocation and one set of encoded references, and the Space
 generates its lines together (see batched_generate.py). Starting a GPU task costs
-far more than a line does, so a request may carry several rounds of lines.
+far more than a line does, so a request may carry several rounds of lines, and
+each line may carry its own caption.
 """
 
 from __future__ import annotations
@@ -43,28 +44,45 @@ def _number(name, value, low, high, *, integer=False, low_open=False):
         raise ValueError(f"{name} must be {kind}{bound} and at most {high}")
 
 
+def _caption(value, name):
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a string")
+    value = value.strip()
+    if len(value) > MAX_TEXT_CHARS:
+        raise ValueError(f"{name} is limited to {MAX_TEXT_CHARS} characters")
+    if "[" in value or "]" in value:
+        # The prompt wraps the caption as "[caption] text"; brackets would split it.
+        raise ValueError(f"{name} cannot contain square brackets; put inline tags in the text")
+    return value
+
+
 def validate_request(texts, caption, temperature, top_p, top_k, max_frames, seed, references):
     """Reject unbounded or malformed jobs before acquiring a ZeroGPU allocation.
 
+    An item of ``texts`` is a string, or ``{"text": ..., "caption": ...}`` for a
+    line with its own caption (an empty one for none) in place of ``caption``.
     ``references`` is a list of ``(audio_path, transcript)`` pairs; empty slots
-    (no audio and no transcript) are dropped. Returns cleaned texts, caption and
-    reference pairs.
+    (no audio and no transcript) are dropped. Returns cleaned texts, the caption
+    of each line and the reference pairs.
     """
     if not isinstance(texts, list) or not 1 <= len(texts) <= MAX_ITEMS:
         raise ValueError(f"texts must be a JSON list of 1–{MAX_ITEMS} strings")
-    if any(not isinstance(text, str) or not text.strip() for text in texts):
-        raise ValueError("Each text must be a non-empty string")
-    texts = [text.strip() for text in texts]
+    caption = _caption(caption or "", "The caption")
+    items, texts, captions = texts, [], []
+    for number, item in enumerate(items, start=1):
+        own = None
+        if isinstance(item, dict):
+            if not set(item) <= {"text", "caption"}:
+                raise ValueError(f"Item {number} may hold only a text and a caption")
+            own, item = item.get("caption"), item.get("text")
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("Each text must be a non-empty string")
+        texts.append(item.strip())
+        captions.append(caption if own is None else _caption(own, f"The caption of item {number}"))
     if any(len(text) > MAX_TEXT_CHARS for text in texts):
         raise ValueError(f"Each text is limited to {MAX_TEXT_CHARS} characters")
     if sum(map(len, texts)) > MAX_TOTAL_CHARS:
         raise ValueError(f"A request is limited to {MAX_TOTAL_CHARS} characters")
-    caption = (caption or "").strip()
-    if len(caption) > MAX_TEXT_CHARS:
-        raise ValueError(f"The caption is limited to {MAX_TEXT_CHARS} characters")
-    if "[" in caption or "]" in caption:
-        # The prompt wraps the caption as "[caption] text"; brackets would split it.
-        raise ValueError("The caption cannot contain square brackets; put inline tags in the text")
     _number("temperature", temperature, 0, 2, low_open=True)
     _number("top_p", top_p, 0, 1, low_open=True)
     _number("top_k", top_k, 1, 100, integer=True)
@@ -81,23 +99,29 @@ def validate_request(texts, caption, temperature, top_p, top_k, max_frames, seed
             pairs.append((audio, transcript))
     if len(pairs) > MAX_REFERENCES:
         raise ValueError(f"Use at most {MAX_REFERENCES} references")
-    for value in (*texts, caption, *(t for _, t in pairs)):
+    for value in (*texts, *captions, *(t for _, t in pairs)):
         if "<|speaker:" in value:
             raise ValueError("Speaker tags are added automatically; do not include them")
-    return texts, caption, pairs
+    return texts, captions, pairs
 
 
-def gpu_seconds(texts, max_frames, transcripts=(), reference_seconds=0.0, *, caption=""):
+def gpu_seconds(
+    texts, max_frames, transcripts=(), reference_seconds=0.0, *, caption="", captions=None,
+):
     """ZeroGPU allocation for a request: what it takes if every line runs to max_frames.
 
     Lines decode together in rounds; how many fit a round depends on the rows of
-    the longest prompt (estimated here from its text, the caption every line
-    carries, and the references) plus max_frames. Raises ValueError when the request cannot finish within
-    MAX_GPU_SECONDS.
+    the longest prompt (estimated here from the line's text and caption, and the
+    references) plus max_frames. ``captions`` holds one caption per line; without
+    it every line carries ``caption``. Raises ValueError when the request cannot
+    finish within MAX_GPU_SECONDS.
     """
+    if captions is None:
+        captions = [caption] * len(texts)
     # Each line's turn holds "[caption] " before its text.
-    caption_chars = len(caption) + 3 if caption.strip() else 0
-    line_chars = max(map(len, texts)) + caption_chars
+    line_chars = max(
+        len(text) + (len(own) + 3 if own.strip() else 0) for text, own in zip(texts, captions)
+    )
     text_rows = 64 + 2 * (sum(map(len, transcripts)) + line_chars)
     rows = text_rows + reference_seconds * FRAMES_PER_SECOND + max_frames
     layout = next((layout for layout in DECODE_LAYOUTS if rows <= layout[0]), None)
@@ -119,16 +143,17 @@ def gpu_seconds(texts, max_frames, transcripts=(), reference_seconds=0.0, *, cap
 
 
 def generate_batch(
-    texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
+    texts, captions, temperature, top_p, top_k, max_frames, seed, pairs,
     *, encode_reference, synthesize, sample_rate, synchronize=lambda: None,
     device_name="unknown", draw_seed=None,
 ):
     """Encode references once, then synthesize the lines, each with its own seed.
 
-    ``encode_reference(path) -> tokens`` and ``synthesize(texts, caption,
-    transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds) ->
-    ([(float waveform, finish_reason, frames)], profile)`` are supplied by the
-    Space. With ``seed == -1`` one base seed is drawn; line ``i`` uses ``base + i``.
+    ``captions`` holds each line's caption. ``encode_reference(path) -> tokens``
+    and ``synthesize(texts, captions, transcripts, prompt_tokens, temperature,
+    top_p, top_k, max_frames, seeds) -> ([(float waveform, finish_reason,
+    frames)], profile)`` are supplied by the Space. With ``seed == -1`` one base
+    seed is drawn; line ``i`` uses ``base + i``.
     """
     synchronize()
     start = time.perf_counter()
@@ -144,7 +169,7 @@ def generate_batch(
     generated, items = [], []
     generation_start = time.perf_counter()
     lines, profile = synthesize(
-        texts, caption, transcripts, prompt_tokens, float(temperature),
+        texts, captions, transcripts, prompt_tokens, float(temperature),
         float(top_p), int(top_k), int(max_frames), seeds,
     )
     if len(lines) != len(texts):
@@ -155,8 +180,9 @@ def generate_batch(
             raise RuntimeError(f"The model returned invalid audio for line {index + 1}")
         generated.append(np.round(np.clip(waveform, -1, 1) * 32767).astype("<i2"))
         items.append({
-            "index": index, "seed": seeds[index], "finish_reason": reason,
-            "frames": int(frames), "audio_seconds": len(waveform) / sample_rate,
+            "index": index, "seed": seeds[index], "caption": captions[index],
+            "finish_reason": reason, "frames": int(frames),
+            "audio_seconds": len(waveform) / sample_rate,
         })
     synchronize()
     end = time.perf_counter()
@@ -186,11 +212,12 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
     with demo:
         with gr.Accordion("Batch synthesis API", open=False):
             gr.Markdown(
-                f"Generate up to {MAX_ITEMS} short lines with one caption and shared references. "
+                f"Generate up to {MAX_ITEMS} short lines with shared references. An item is a "
+                'string, or {"text": ..., "caption": ...} for a line with its own caption. '
                 "Lines are generated together in one GPU allocation; outputs follow input order."
             )
             texts = gr.JSON(value=["こんにちは。", "おやすみなさい。"], label="Texts (JSON list)")
-            caption = gr.Textbox(value="", label="Caption (optional)")
+            caption = gr.Textbox(value="", label="Caption for lines without their own (optional)")
             temperature = gr.Slider(0.01, 2, value=1.0, label="Temperature")
             top_p = gr.Slider(0.01, 1, value=0.9, label="Top-p")
             top_k = gr.Slider(1, 100, value=30, step=1, label="Top-k")
@@ -210,7 +237,7 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
         def synthesize_batch(texts, caption, temperature, top_p, top_k, max_frames, seed, *refs):
             try:
                 pairs = list(zip(refs[0::2], refs[1::2]))
-                texts, caption, pairs = validate_request(
+                texts, captions, pairs = validate_request(
                     texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
                 )
                 reference_seconds = 0.0
@@ -224,13 +251,13 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
                 # Refuse a request that cannot finish before acquiring the GPU.
                 gpu_seconds(
                     texts, max_frames, [t for _, t in pairs], reference_seconds,
-                    caption=caption,
+                    captions=captions,
                 )
                 if validate_texts is not None:
-                    for text in texts:
-                        validate_texts(text, caption, [t for _, t in pairs])
+                    for text, own in zip(texts, captions):
+                        validate_texts(text, own, [t for _, t in pairs])
                 audios, metrics = gpu_generate(
-                    texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
+                    texts, captions, temperature, top_p, top_k, max_frames, seed, pairs,
                 )
             except ValueError as exc:
                 raise gr.Error(str(exc)) from exc
