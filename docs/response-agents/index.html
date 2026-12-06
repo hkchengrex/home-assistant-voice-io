@@ -712,6 +712,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. Generate">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#captions-per-group-or-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Captions per group or line
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1208,6 +1225,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. Generate">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#captions-per-group-or-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Captions per group or line
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1438,7 +1472,7 @@ their final state.</p>
 </tr>
 <tr>
 <td><code>--phrase LINE_ID …</code></td>
-<td>existing lines, <code>--takes</code> each</td>
+<td>existing lines, <code>--takes</code> each; they may come from several groups</td>
 </tr>
 <tr>
 <td><code>--like TAKE_ID [--takes N]</code></td>
@@ -1461,8 +1495,9 @@ their final state.</p>
 <p>Controls are explicit on every run. Each flag you leave out takes the built-in default
 below, never what the user last typed in Studio, so the same command always means the
 same thing. <code>--like</code> and <code>--replace-failed</code> start from the source's controls instead,
-and the flags you give override them. The resolved controls are in <code>job.controls</code> and
-in every take's <code>settings</code>.</p>
+and the flags you give override them. <code>--like</code>, <code>--replace</code> and <code>--replace-failed</code> also
+keep each take's own caption (see <a href="#captions-per-group-or-line">Captions per group or line</a>).
+The resolved controls are in <code>job.controls</code> and in every take's <code>settings</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1480,7 +1515,17 @@ in every take's <code>settings</code>.</p>
 <tr>
 <td><code>--caption</code></td>
 <td>empty</td>
-<td>voice and style description, at most 300 characters, no square brackets</td>
+<td>voice and style description, at most 300 characters, no square brackets; for every line without a group or line caption</td>
+</tr>
+<tr>
+<td><code>--group-caption GROUP CAPTION</code></td>
+<td>none</td>
+<td>the caption of that group's lines; repeat once per group</td>
+</tr>
+<tr>
+<td><code>--line-caption LINE_ID CAPTION</code></td>
+<td>none</td>
+<td>the caption of that line, over its group's; repeat once per line</td>
 </tr>
 <tr>
 <td><code>--temperature</code></td>
@@ -1516,6 +1561,41 @@ in every take's <code>settings</code>.</p>
 </table>
 <p>A job holds 1–32 lines and at most 64 takes. <code>--like</code>, <code>--replace</code> and
 <code>--replace-failed</code> always use new random seeds, so <code>--seed</code> is refused with them.</p>
+<h4 id="captions-per-group-or-line">Captions per group or line</h4>
+<p>A caption describes the voice and delivery, and the right one depends on the line: a
+welcome may be bright and a good-night soft. Give each group (or line) its own caption
+and generate them all in one job; lines with different captions still go to the Space
+together, in one call where they fit. For each line the most specific caption wins:</p>
+<ol>
+<li><code>--line-caption LINE_ID CAPTION</code> for that line;</li>
+<li><code>--group-caption GROUP CAPTION</code> for the line's group;</li>
+<li><code>--caption</code>;</li>
+<li>otherwise: the caption of the take being replaced or varied (<code>--like</code>, <code>--replace</code>,
+   <code>--replace-failed</code>), or none for new lines.</li>
+</ol>
+<p>An empty caption (<code>""</code>) means no caption for those lines. A group or line caption must
+match a line of the job, and each group or line may be named once. <code>--retry</code> keeps
+each remaining line's caption and accepts no caption flags.</p>
+<p>Lines from several groups are generated together with <code>--phrase</code>. For example, one line
+from each of four groups, each group with its own caption, three references in this
+order, fixed seed 100, one take each:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span>--phrase<span class="w"> </span>LINE_ID<span class="w"> </span>LINE_ID_2<span class="w"> </span>LINE_ID_3<span class="w"> </span>LINE_ID_4<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span>--group-caption<span class="w"> </span>welcome<span class="w"> </span><span class="s2">"明るく親しみやすい若い女性の声。"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">  </span>--group-caption<span class="w"> </span>good_night<span class="w"> </span><span class="s2">"落ち着いた優しい若い女性の声。穏やかで、少しゆっくりした話し方。"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">  </span>--group-caption<span class="w"> </span>lights_on<span class="w"> </span><span class="s2">"落ち着いた優しい若い女性の声。"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">  </span>--group-caption<span class="w"> </span>bye<span class="w"> </span><span class="s2">"明るく親しみやすい若い女性の声。自然で軽やかな話し方。"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="w">  </span>--reference<span class="w"> </span>REFERENCE_ID<span class="w"> </span>REFERENCE_ID_2<span class="w"> </span>REFERENCE_ID_3<span class="w"> </span>--seed<span class="w"> </span><span class="m">100</span><span class="w"> </span>--takes<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+</code></pre></div>
+<p>The fixed seed counts across the whole job: the i-th take gets seed 100 + i whichever
+group it belongs to.</p>
+<p>Every take's <code>settings.caption</code> is the exact caption that take used, so comparing the
+<code>settings</code> of takes still tells which controls work. When a job's lines have different
+captions, <code>job.controls.captions</code> lists the caption of each entry of <code>job.entries</code>, in
+order, and <code>job.controls.caption</code> is the default for lines without their own: <code>--caption</code>,
+or the source job's caption for <code>--replace-failed</code> and <code>--retry</code>. When
+they all share one caption, <code>captions</code> is absent and <code>caption</code> is that caption.</p>
 <p>While you wait, stderr says what is happening, for example that another job (from
 Studio or another agent) is running and yours starts after it. The command has no
 time limit of its own: run it in the background if your tool times out. If you get cut
@@ -1523,7 +1603,7 @@ off, run the <strong>same command with the same <code>--request-id</code></stron
 back instead of paying twice. Without <code>--request-id</code> each run is new. Ctrl-C asks the
 job to stop after the chunk in flight, then exits 1 with the takes saved so far.
 <code>cancel JOB_ID</code> does the same for any job, including one started elsewhere.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>cancel<span class="w"> </span>JOB_ID<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>cancel<span class="w"> </span>JOB_ID<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <h3 id="5-read-the-checks">5. Read the checks</h3>
 <p>Each take carries the automatic check. The fields to read:</p>
@@ -1573,7 +1653,7 @@ job to stop after the chunk in flight, then exits 1 with the takes saved so far.
 A check is a hint, not a verdict: a <code>pass</code> can still sound wrong and a dropped laugh is
 only <code>info</code>. The user decides by listening.</p>
 <p>If takes stayed <code>queued</code> (you used <code>--no-check</code>, or a run was stopped), check them:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>check<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>check<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p><code>check --take TAKE_ID …</code> checks (or rechecks) just those takes. The output is
 <code>{"checked": n, "takes": [...]}</code>.</p>
@@ -1581,8 +1661,8 @@ only <code>info</code>. The user decides by listening.</p>
 <p>Replace every failed take of a job once, with new seeds and otherwise the same
 controls (add flags to change some of them, such as a larger <code>--max-frames</code> after a
 <code>frame_limit</code> failure):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--replace-failed<span class="w"> </span>JOB_ID<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--replace-failed<span class="w"> </span>JOB_ID<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>The new takes have <code>replaces</code> set to the take they replace; the old take gets
 <code>replacement_id</code>. Do not loop on this: if a line keeps failing, change the line, its
@@ -1591,21 +1671,21 @@ tags or the controls, or report it to the user.</p>
 <p>Tell the user what you generated and what to review: the group, the job ids, how many
 takes passed, warned and failed, and anything you could not fix. Then ask them to open
 Studio on the <strong>same workspace</strong>, for example:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>--recordings<span class="w"> </span>voice-data/recordings<span class="w"> </span>studio<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>--recordings<span class="w"> </span>voice-data/recordings<span class="w"> </span>studio<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio
 </code></pre></div>
 <p>and the <strong>Responses</strong> page at <code>http://127.0.0.1:8765/responses</code> (use the user's own
 launcher or port if they have one). In Studio they listen, keep or reject, rate 1–5,
 write notes, fine-tune and publish. Studio picks up your takes live; there is no need to
 stop it while you generate.</p>
 <h3 id="8-read-the-users-verdicts">8. Read the user's verdicts</h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>status<span class="w"> </span>--group<span class="w"> </span>lights_on<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>status<span class="w"> </span>--group<span class="w"> </span>lights_on<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>For each take read <code>status</code> (<code>pending</code>, <code>kept</code>, <code>rejected</code>; <code>rejected_by</code> is <code>"user"</code>
 when the user rejected it), <code>rating</code> (1–5 or <code>null</code>), <code>note</code> and <code>published</code>. Notes say
 what to change ("too fast", "try a calmer caption"). Compare the <code>settings</code> of the takes
 the user kept with those they rejected to see which controls work.</p>
 <p>To see whether anything changed since you last looked, pass the <code>revision</code> you read:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>status<span class="w"> </span>--since<span class="w"> </span>REVISION<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>status<span class="w"> </span>--since<span class="w"> </span>REVISION<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>It prints <code>{"changed": false, "revision": ...}</code> when nothing changed, otherwise the full
 status with <code>"changed": true</code>.</p>
@@ -1613,22 +1693,23 @@ status with <code>"changed": true</code>.</p>
 <p>Change what the notes ask for and generate again: new lines, <code>--like TAKE_ID</code> for more
 of a kept take, or <code>--replace TAKE_ID</code> with the controls you want for rejected takes
 (<code>--replace</code> starts from the built-in defaults, so give every control you need again,
-copying them from the take's <code>settings</code>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--like<span class="w"> </span>TAKE_ID<span class="w"> </span>--takes<span class="w"> </span><span class="m">3</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+copying them from the take's <code>settings</code>; only the caption is kept from each replaced
+take unless you give a caption flag):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--like<span class="w"> </span>TAKE_ID<span class="w"> </span>--takes<span class="w"> </span><span class="m">3</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--replace<span class="w"> </span>TAKE_ID<span class="w"> </span>TAKE_ID_2<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span>--reference<span class="w"> </span>REFERENCE_ID<span class="w"> </span>--caption<span class="w"> </span><span class="s2">"ゆっくり話す落ち着いた声"</span><span class="w"> </span>--temperature<span class="w"> </span><span class="m">0</span>.8<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--replace<span class="w"> </span>TAKE_ID<span class="w"> </span>TAKE_ID_2<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="w">  </span>--reference<span class="w"> </span>REFERENCE_ID<span class="w"> </span>--caption<span class="w"> </span><span class="s2">"ゆっくり話す落ち着いた声"</span><span class="w"> </span>--temperature<span class="w"> </span><span class="m">0</span>.8<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>Then go back to step 5.</p>
 <h2 id="recording-your-own-review">Recording your own review</h2>
 <p>You may record a verdict when the user asks you to, or note what you noticed for them.
 Ratings and notes never change the review status, and you cannot change the review of a
 published take.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>review<span class="w"> </span>--status<span class="w"> </span>rejected<span class="w"> </span>--take<span class="w"> </span>TAKE_ID<span class="w"> </span>TAKE_ID_2<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>review<span class="w"> </span>--status<span class="w"> </span>rejected<span class="w"> </span>--take<span class="w"> </span>TAKE_ID<span class="w"> </span>TAKE_ID_2<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>rate<span class="w"> </span>--take<span class="w"> </span>TAKE_ID<span class="w"> </span>--rating<span class="w"> </span><span class="m">2</span><span class="w"> </span>--note<span class="w"> </span><span class="s2">"Ends abruptly."</span><span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>rate<span class="w"> </span>--take<span class="w"> </span>TAKE_ID<span class="w"> </span>--rating<span class="w"> </span><span class="m">2</span><span class="w"> </span>--note<span class="w"> </span><span class="s2">"Ends abruptly."</span><span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p><code>review --status</code> accepts <code>kept</code>, <code>rejected</code> or <code>pending</code>. <code>rate</code> takes <code>--rating 1-5</code>
 or <code>--clear</code>, and <code>--note</code> (an empty string clears it); a flag you leave out keeps its

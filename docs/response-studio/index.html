@@ -1357,13 +1357,21 @@ controls can be reused exactly. There are no presets.</p>
 </tbody>
 </table>
 <p>Studio remembers the form between visits; the command line never reads or changes it.</p>
+<p>The form gives one caption to every line of a run. A job can also give each group or
+line its own caption; such jobs are made from the command line (<code>--group-caption</code>,
+<code>--line-caption</code>, see <a href="../response-agents/#captions-per-group-or-line">Generate responses as an agent</a>).
+Studio shows them like any other job: the job lists its distinct captions, and each
+take shows the exact caption it was made with.</p>
 <h2 id="generate">Generate</h2>
-<p>Select lines, set the controls, confirm the upload and choose <strong>Generate</strong>. A job
+<p>Select lines, set the controls and choose <strong>Generate</strong>. A job
 holds 1–32 lines and at most 64 takes. Studio sends it to the Space in calls of up to
 16 lines, as many as fit the Space's GPU time budget: long references and a high max
 frames mean fewer lines per call. Each take is saved twice: the Space's WAV exactly as
 received (44.1 kHz, for the checker) and a playback copy whose leading silence is
-trimmed and whose level is normalized. A near-silent take that cannot be normalized is
+trimmed, whose silent pauses inside the line (below −70 dBFS, so a word's decay stays)
+are shortened to 0.4 s, and whose level is normalized. The ending is never cut. A
+<strong>long pause</strong> in a take's check refers to the raw take, so the playback copy may no
+longer have it. A near-silent take that cannot be normalized is
 kept as it is and marked unprocessed; its check calls it silent.</p>
 <p>One job runs at a time per workspace, because the Space runs one call at a time and
 its quota is shared. Further jobs wait in the order they were created, whichever
@@ -1371,7 +1379,8 @@ process queued them, and the page says when your job waits behind an agent's run
 the other way round). <strong>Cancel</strong> stops a queued job at once, or a running job after
 the call in flight; the takes already received are kept.</p>
 <p>If a job fails or is interrupted, its finished takes stay. <strong>Retry</strong> generates only
-the unfinished lines, with the same controls (a fixed seed continues where it stopped).
+the unfinished lines, with the same controls (a fixed seed continues where it stopped)
+and each line's own caption.
 Nothing is ever retried or re-rolled automatically, so quota is spent only when you or
 an agent asks.</p>
 <h2 id="checking">Checking</h2>
@@ -1389,10 +1398,11 @@ unavailable; without the <code>check</code> extra it says how to install it, and
 <strong>queued</strong> until a process that can check picks them up.</p>
 <h2 id="replace-failed-takes">Replace failed takes</h2>
 <p><strong>Replace failed takes</strong> on a job creates a new job with one take per failed take,
-new random seeds, and the job's controls unless you change them. Each replacement is
-linked to the take it replaces. <strong>Regenerate</strong> does the same for the takes you select,
-in any review state. <strong>More like this</strong> makes more takes of one line with a take's
-controls and new seeds.</p>
+new random seeds, and the job's controls unless you change them; each replacement keeps
+the caption of the take it replaces. Each replacement is linked to the take it
+replaces. <strong>Regenerate</strong> does the same for the takes you select, in any review state,
+with the form's controls (its caption included). <strong>More like this</strong> makes more takes of
+one line with a take's controls, caption included, and new seeds.</p>
 <h2 id="review">Review</h2>
 <p>Play each take, then <strong>Keep</strong> or <strong>Reject</strong> it, rate it 1–5 and write a note. Ratings
 and notes never change the review, and agents read them on their next round. Select
@@ -1401,8 +1411,9 @@ its microphone. <strong>Blind mode</strong> hides the controls and check results
 <h2 id="compare">Compare</h2>
 <p>The comparison table groups takes made with identical references, caption, sampling
 and max frames (the seed is not part of a group), with their check results, ratings
-and reviews, so you can see which controls work best. <strong>Copy controls</strong> puts a take's
-controls into the form for the next run.</p>
+and reviews, so you can see which controls work best. Each take counts with the caption
+it was made with, so the lines of a job with several captions fall into several groups.
+<strong>Copy controls</strong> puts a take's controls into the form for the next run.</p>
 <h2 id="publish">Publish</h2>
 <p><strong>Publish kept takes</strong> adds the kept, unpublished takes of the current group to
 playback, as <code>&lt;prefix&gt;_studio_&lt;id&gt;.wav</code> in the assets folder. Pending and rejected
