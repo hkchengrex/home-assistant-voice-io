@@ -155,3 +155,17 @@ def test_invalid_model_audio_is_rejected():
             ["一"], [""], 1.0, 0.9, 30, 512, 0, [],
             encode_reference=lambda audio: audio, synthesize=silent, sample_rate=44100,
         )
+
+
+def test_a_line_reports_how_it_ended():
+    def ended(*_args):
+        ending = {"first_eos_frame": 2, "tail_db": -45.5}
+        return [(np.zeros(4410), "eos", 4, ending)], {}
+
+    _, metrics = batch.generate_batch(
+        ["一"], [""], 1.0, 0.9, 30, 512, 0, [],
+        encode_reference=lambda audio: audio, synthesize=ended, sample_rate=44100,
+    )
+    assert metrics["items"][0]["first_eos_frame"] == 2
+    assert metrics["items"][0]["tail_db"] == -45.5
+    assert metrics["items"][0]["frames"] == 4

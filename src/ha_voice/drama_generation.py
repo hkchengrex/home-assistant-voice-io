@@ -306,14 +306,16 @@ class HuggingFaceDramaGenerator:
     def generate_batch(
         self, *, texts: Sequence[str], references: Sequence[DramaReference] = (),
         settings: DramaSettings | None = None, consent_to_upload: bool = False,
-        captions: Sequence[str | None] | None = None,
+        captions: Sequence[str | None] | None = None, quiet_ending: bool = True,
     ) -> GeneratedBatch:
         """Download 1–32 candidate clips (44.1 kHz PCM16 WAV) in input order.
 
         Lines share the references and sampling settings; each line gets its own
         seed (base seed + index), reported in ``remote_metrics``. ``captions``
         gives lines their own caption: one entry per text, a caption ("" for
-        none) or None to use ``settings.caption``.
+        none) or None to use ``settings.caption``. With ``quiet_ending`` (the
+        Space's default) a line ends only once its voice has decayed, instead of
+        at the first end-of-speech token the model draws.
         """
         if references and not consent_to_upload:
             raise ValueError("Uploading reference voice audio requires explicit consent")
@@ -360,6 +362,9 @@ class HuggingFaceDramaGenerator:
             items, settings.caption.strip(), float(settings.temperature),
             float(settings.top_p), int(settings.top_k), int(settings.max_frames),
             int(settings.seed), *slots,
+            # Sent only to turn it off, so the default also works with a Space
+            # built before the option existed.
+            *([] if quiet_ending else [False]),
         )
         if not isinstance(remote, (list, tuple)) or len(remote) != 2:
             raise VoiceGenerationError("Drama returned an unexpected batch response")

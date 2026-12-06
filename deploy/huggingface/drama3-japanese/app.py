@@ -8,12 +8,14 @@
 # ZeroGPU runs every GPU task in a new process, so nothing a task computes outlives
 # it: what is worth keeping (encoded references) goes back to this process.
 import hashlib
+import math
 import os
 import secrets
 import subprocess
 import sys
 import tempfile
 import time
+from functools import partial
 from pathlib import Path
 
 import spaces
@@ -104,6 +106,10 @@ if (codec.sample_rate, codec.frame_length) != (44100, 2048):
 # frames, summed over the lines of one call, fit beside the model and the caches.
 CODEC_FRAMES_PER_CALL = 512
 MAX_KEPT_REFERENCES = 32
+# Frames decoded to judge how a take ends (quiet endings): the codec is causal,
+# and with 32 frames of context the power of the last frames is within about
+# 3 dB of a full decode (95th percentile) at 32 ms per line on an RTX 5070.
+END_CHECK_FRAMES = 32
 decoder = None  # built in the GPU task: it allocates the decode caches
 reference_codes = {}  # file digest -> codes [codebooks, frames] (numpy)
 
@@ -134,6 +140,32 @@ def decode_audio(codes):
                 samples = (min(end, lengths[row]) - start) * codec.frame_length
                 chunks[row].append(wave[:samples])
     return [np.concatenate(parts) for parts in chunks]
+
+
+def tail_levels(takes):
+    """How loud each take ends: the power of its last two frames against its
+    loudest of the last END_CHECK_FRAMES, in dB (inf for an empty take).
+
+    ``takes`` are frame rows [frames_i, 1 + codebooks] on the GPU. A window that
+    is quiet throughout counts against -30 dBFS instead of its own peak.
+    """
+    levels = [math.inf] * len(takes)
+    windows = {}
+    for index, frames in enumerate(takes):
+        if len(frames):
+            windows.setdefault(min(len(frames), END_CHECK_FRAMES), []).append(index)
+    for window, indices in windows.items():
+        together = max(1, CODEC_FRAMES_PER_CALL // window)
+        for first in range(0, len(indices), together):
+            part = indices[first : first + together]
+            codes = torch.stack([takes[i][-window:, 1:].T for i in part]).contiguous()
+            wave = codec.from_indices(codes)[:, 0, : window * codec.frame_length].float()
+            power = wave.reshape(len(part), window, codec.frame_length).pow(2).mean(-1)
+            tail = power[:, -2:].mean(-1).clamp_min(1e-12)
+            peak = power.max(-1).values.clamp_min(1e-3)
+            for index, level in zip(part, (10 * torch.log10(tail / peak)).tolist()):
+                levels[index] = level
+    return levels
 
 
 def validate_texts(text, caption, transcripts):
@@ -172,10 +204,16 @@ def encode_reference(audio):
     return torch.from_numpy(reference_codes[digest])
 
 
-def generate_lines(texts, captions, transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds):
+def generate_lines(
+    texts, captions, transcripts, prompt_tokens, temperature, top_p, top_k, max_frames, seeds,
+    *, quiet_ending=True,
+):
     """Generate the lines together, each with its own caption.
 
-    Returns [(waveform, finish_reason, frame_count)] in input order and a timing profile.
+    With ``quiet_ending`` a line ends only once its voice has decayed (see
+    BatchedDrama3.generate's end_check). Returns [(waveform, finish_reason,
+    frame_count, ending)] in input order, where ``ending`` gives the frame of the
+    line's first EOS and how loud its end is, and a timing profile.
     """
     global decoder
     if decoder is None:
@@ -204,7 +242,7 @@ def generate_lines(texts, captions, transcripts, prompt_tokens, temperature, top
     # Lines decode together while their rows fit the caches; more lines, or longer
     # ones, take several rounds.
     together = decoder.lines_for(max(map(len, prompts)) + int(max_frames))
-    results, profile = [], {"rounds": 0}
+    results, endings, profile = [], [], {"rounds": 0}
     for first in range(0, len(prompts), together):
         lines, timings = decoder.generate(
             prompts[first : first + together],
@@ -214,11 +252,13 @@ def generate_lines(texts, captions, transcripts, prompt_tokens, temperature, top
             top_k=int(top_k),
             top_p=float(top_p),
             prefix_rows=len(prompts[-1]) - own_rows,
+            end_check=tail_levels if quiet_ending else None,
         )
         results += lines
+        endings += timings.pop("endings")
         profile["rounds"] += 1
         for name, value in timings.items():
-            if name.endswith("_seconds") or name in ("steps", "captured_graphs"):
+            if name.endswith("_seconds") or name in ("steps", "captured_graphs", "end_checks"):
                 profile[name] = profile.get(name, 0) + value
             else:
                 profile.setdefault(name, value)
@@ -235,14 +275,16 @@ def generate_lines(texts, captions, transcripts, prompt_tokens, temperature, top
     if not all(np.isfinite(wave).all() for wave in waves):
         raise ValueError("Generated audio contains non-finite values.")
     return [
-        (wave, reason, len(frames)) for wave, (frames, reason) in zip(waves, results)
+        (wave, reason, len(frames), ending)
+        for wave, (frames, reason), ending in zip(waves, results, endings)
     ], profile
 
 
 @spaces.GPU(duration=lambda *args: args[-1], size="large")
 @torch.inference_mode()
 def gpu_task(
-    texts, captions, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
+    texts, captions, temperature, top_p, top_k, max_frames, seed, pairs, quiet_ending,
+    known, allocation,
 ):
     """Returns generate_batch's result and the codes of the references it used.
 
@@ -259,7 +301,7 @@ def gpu_task(
     audios, metrics = generate_batch(
         texts, captions, temperature, top_p, top_k, max_frames, seed, pairs,
         encode_reference=encode_reference,
-        synthesize=generate_lines,
+        synthesize=partial(generate_lines, quiet_ending=quiet_ending),
         sample_rate=codec.sample_rate,
         synchronize=torch.cuda.synchronize,
         device_name=torch.cuda.get_device_name(0),
@@ -269,10 +311,13 @@ def gpu_task(
     return audios, metrics, {digest: reference_codes[digest] for digest in digests}
 
 
-def synthesize_gpu(texts, captions, temperature, top_p, top_k, max_frames, seed, pairs):
+def synthesize_gpu(
+    texts, captions, temperature, top_p, top_k, max_frames, seed, pairs, quiet_ending=True
+):
     """Run the lines in one GPU task, handing it the references encoded before.
 
-    ``captions`` holds each line's caption.
+    ``captions`` holds each line's caption; ``quiet_ending`` lets a line end only
+    once its voice has decayed.
     """
     started = time.perf_counter()
     digests = [file_digest(audio) for audio, _ in pairs]
@@ -285,7 +330,8 @@ def synthesize_gpu(texts, captions, temperature, top_p, top_k, max_frames, seed,
         captions=captions,
     )
     audios, metrics, codes = gpu_task(
-        texts, captions, temperature, top_p, top_k, max_frames, seed, pairs, known, allocation
+        texts, captions, temperature, top_p, top_k, max_frames, seed, pairs,
+        bool(quiet_ending), known, allocation,
     )
     for digest, value in codes.items():
         reference_codes.pop(digest, None)  # most recently used last
@@ -301,7 +347,8 @@ def synthesize_gpu(texts, captions, temperature, top_p, top_k, max_frames, seed,
     return audios, metrics
 
 
-def synthesize(text, caption, temperature, top_p, top_k, max_frames, seed, *references):
+def synthesize(text, caption, temperature, top_p, top_k, max_frames, seed, *rest):
+    *references, quiet_ending = rest
     if not text or not text.strip():
         raise gr.Error("Please enter the text to synthesize.")
     if len(text) > 500:
@@ -330,7 +377,8 @@ def synthesize(text, caption, temperature, top_p, top_k, max_frames, seed, *refe
     try:
         validate_texts(text, caption, [t for _, t in pairs])
         audios, metrics = synthesize_gpu(
-            [text], [caption], temperature, top_p, top_k, int(max_frames), int(seed), pairs
+            [text], [caption], temperature, top_p, top_k, int(max_frames), int(seed), pairs,
+            quiet_ending,
         )
     except ValueError as error:
         raise gr.Error(str(error)) from error
@@ -388,12 +436,15 @@ with gr.Blocks(title="Drama 3 Japanese", delete_cache=(3600, 3600)) as demo:
         seed = gr.Number(
             value=-1, minimum=-1, precision=0, label="Seed (-1 for random)"
         )
+        quiet_ending = gr.Checkbox(
+            value=True, label="Quiet ending (end only once the voice has decayed)"
+        )
     button = gr.Button("Generate", variant="primary")
     output = gr.Audio(label="Generated audio", format="wav")
     status = gr.Textbox(label="Status")
     button.click(
         synthesize,
-        [text, caption, temperature, top_p, top_k, max_frames, seed, *references],
+        [text, caption, temperature, top_p, top_k, max_frames, seed, *references, quiet_ending],
         [output, status],
         concurrency_limit=1,
         api_name="synthesize",

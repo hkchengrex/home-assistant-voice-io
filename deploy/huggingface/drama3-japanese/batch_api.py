@@ -152,7 +152,8 @@ def generate_batch(
     ``captions`` holds each line's caption. ``encode_reference(path) -> tokens``
     and ``synthesize(texts, captions, transcripts, prompt_tokens, temperature,
     top_p, top_k, max_frames, seeds) -> ([(float waveform, finish_reason,
-    frames)], profile)`` are supplied by the Space. With ``seed == -1`` one base
+    frames[, ending])], profile)`` are supplied by the Space; an ``ending`` dict
+    is added to the line's report. With ``seed == -1`` one base
     seed is drawn; line ``i`` uses ``base + i``.
     """
     synchronize()
@@ -174,7 +175,7 @@ def generate_batch(
     )
     if len(lines) != len(texts):
         raise RuntimeError("The model returned a different number of lines")
-    for index, (waveform, reason, frames) in enumerate(lines):
+    for index, (waveform, reason, frames, *ending) in enumerate(lines):
         waveform = np.asarray(waveform)
         if waveform.ndim != 1 or not waveform.size or not np.isfinite(waveform).all():
             raise RuntimeError(f"The model returned invalid audio for line {index + 1}")
@@ -182,7 +183,7 @@ def generate_batch(
         items.append({
             "index": index, "seed": seeds[index], "caption": captions[index],
             "finish_reason": reason, "frames": int(frames),
-            "audio_seconds": len(waveform) / sample_rate,
+            "audio_seconds": len(waveform) / sample_rate, **(ending[0] if ending else {}),
         })
     synchronize()
     end = time.perf_counter()
@@ -224,6 +225,10 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
             max_frames = gr.Number(value=512, minimum=1, maximum=MAX_FRAMES, precision=0,
                                    label=f"Maximum frames per line (at most {MAX_FRAMES})")
             seed = gr.Number(value=-1, minimum=-1, precision=0, label="Base seed (-1 for random)")
+            # Last of the inputs, so a client that does not send it gets the default.
+            quiet_ending = gr.Checkbox(
+                value=True, label="Quiet ending (end each line only once its voice has decayed)"
+            )
             reference_inputs = []
             for number in range(1, MAX_REFERENCES + 1):
                 with gr.Row():
@@ -234,8 +239,11 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
             files = gr.File(file_count="multiple", label="Generated WAV files")
             report = gr.JSON(label="Timing report (excludes queue and download)")
 
-        def synthesize_batch(texts, caption, temperature, top_p, top_k, max_frames, seed, *refs):
+        def synthesize_batch(texts, caption, temperature, top_p, top_k, max_frames, seed, *rest):
+            *refs, quiet_ending = rest
             try:
+                if not isinstance(quiet_ending, bool):
+                    raise ValueError("quiet_ending must be true or false")
                 pairs = list(zip(refs[0::2], refs[1::2]))
                 texts, captions, pairs = validate_request(
                     texts, caption, temperature, top_p, top_k, max_frames, seed, pairs,
@@ -258,6 +266,7 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
                         validate_texts(text, own, [t for _, t in pairs])
                 audios, metrics = gpu_generate(
                     texts, captions, temperature, top_p, top_k, max_frames, seed, pairs,
+                    quiet_ending,
                 )
             except ValueError as exc:
                 raise gr.Error(str(exc)) from exc
@@ -276,7 +285,10 @@ def attach_batch_api(demo, gpu_generate, sample_rate, validate_texts=None):
 
         generate.click(
             synthesize_batch,
-            inputs=[texts, caption, temperature, top_p, top_k, max_frames, seed, *reference_inputs],
+            inputs=[
+                texts, caption, temperature, top_p, top_k, max_frames, seed, *reference_inputs,
+                quiet_ending,
+            ],
             outputs=[files, report], api_name="synthesize_batch",
             concurrency_id="drama-gpu", concurrency_limit=1,
         )

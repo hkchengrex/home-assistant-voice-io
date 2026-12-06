@@ -29,6 +29,7 @@ does not depend on which other lines share its batch.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import decode_kernels
@@ -52,6 +53,11 @@ PREFILL_CHUNK_ROWS = 512
 # Sampling only ever keeps the top_k highest-ranked tokens, so the draw is made
 # among this many; callers must keep top_k at or below it.
 MAX_TOP_K = 100
+# Quiet endings (generate's end_check): EOS ends a line once the power of its last
+# 2 frames (93 ms) is this far below its loudest recent frame, and a line waits
+# at most this many frames (0.74 s) past its first EOS for such an ending.
+QUIET_TAIL_DB = -40.0
+END_PATIENCE_FRAMES = 16
 
 _MASK64 = (1 << 64) - 1
 
@@ -231,6 +237,11 @@ class BatchedDrama3:
         self.top_p = torch.ones((), dtype=torch.float32, device=device)
         self.sampled = torch.zeros_like(self.frame)
         self.finite = torch.ones(rows, dtype=torch.bool, device=device)
+        # Whether a row drew EOS this step, and whether it then continues with the
+        # frame it would have drawn without EOS instead (see generate's end_check).
+        self.wants_end = torch.zeros(rows, dtype=torch.bool, device=device)
+        self.continue_past_eos = torch.zeros((), dtype=torch.bool, device=device)
+        self.eos_candidate = self.candidates == tower.eos_id
         self.noise_index = torch.arange(width * MAX_TOP_K, device=device)
 
         self.use_graphs = device.type == "cuda"
@@ -557,8 +568,10 @@ class BatchedDrama3:
         """Sample the next frame of every row and run the backbone on it.
 
         Reads and advances hidden / position / frame / history / step_index;
-        leaves the frames in ``sampled`` and whether the logits were finite in
-        ``finite``.
+        leaves the frames in ``sampled``, whether the logits were finite in
+        ``finite`` and whether each row drew EOS in ``wants_end``. With
+        ``continue_past_eos`` set, a row that drew EOS goes on with the frame it
+        would have drawn without EOS (same noise), so its line can still end later.
         """
         tower = self.tower
         hidden, position = self.hidden[:batch], self.position[:batch]
@@ -569,20 +582,28 @@ class BatchedDrama3:
 
         logits = F.linear(hidden, self.head_weight)
         self.finite[:batch].copy_(torch.isfinite(logits).all(-1))
-        first = self.candidates[pick(logits, noise[:, 0], temperature, top_k, top_p)]
-        retry = self.candidates[
-            pick(
-                logits,
-                noise[:, 1],
-                max(tower_module.RAS_TEMPERATURE, tower_module.MIN_TEMPERATURE),
-                tower_module.RAS_TOP_K,
-                tower_module.RAS_TOP_P,
-            )
-        ]
-        # Repetition-aware sampling, as in tower.decode_step: only audio tokens
-        # that repeat one of the last main tokens are redrawn.
-        repeated = (history == first[:, None]).any(-1) & tower.is_semantic(first)
-        main = torch.where(repeated, retry, first)
+
+        def draw(logits: Tensor) -> Tensor:
+            first = self.candidates[pick(logits, noise[:, 0], temperature, top_k, top_p)]
+            retry = self.candidates[
+                pick(
+                    logits,
+                    noise[:, 1],
+                    max(tower_module.RAS_TEMPERATURE, tower_module.MIN_TEMPERATURE),
+                    tower_module.RAS_TOP_K,
+                    tower_module.RAS_TOP_P,
+                )
+            ]
+            # Repetition-aware sampling, as in tower.decode_step: only audio tokens
+            # that repeat one of the last main tokens are redrawn.
+            repeated = (history == first[:, None]).any(-1) & tower.is_semantic(first)
+            return torch.where(repeated, retry, first)
+
+        main = draw(logits)
+        wants_end = ~tower.is_semantic(main)
+        self.wants_end[:batch].copy_(wants_end)
+        without_eos = draw(logits.masked_fill(self.eos_candidate, float("-inf")))
+        main = torch.where(wants_end & self.continue_past_eos, without_eos, main)
         c0 = (main - tower.semantic_begin).clamp(0, tower.config.vocab_size - 1)
         semantic = tower.is_semantic(main)[:, None]
 
@@ -714,6 +735,9 @@ class BatchedDrama3:
         top_k: int,
         top_p: float,
         prefix_rows: int | None = None,
+        end_check: Callable[[list[Tensor]], list[float]] | None = None,
+        quiet_db: float = QUIET_TAIL_DB,
+        end_patience: int = END_PATIENCE_FRAMES,
     ) -> tuple[list[tuple[Tensor, str]], dict]:
         """Sample frames after each prompt.
 
@@ -721,7 +745,19 @@ class BatchedDrama3:
         prefix_rows caps the shared prefix at the rows that do not depend on the
         line (system turn and references), so the next request can reuse it.
         Returns, per prompt, CPU frames [frames_i, 1 + codebooks] without EOS and
-        the finish reason ("eos" or "length"), plus a timing profile.
+        the finish reason ("eos" or "length"), plus a timing profile whose
+        ``endings`` give each line's first EOS frame and ending tail level.
+
+        Without ``end_check`` a line ends at its first EOS. With it, a line ends
+        only once its voice has gone quiet: ``end_check(takes)`` gets the frames
+        [frames_i, 1 + codebooks] each line would keep if it ended here and
+        returns how loud each one's end is, in dB (see QUIET_TAIL_DB). EOS drawn
+        while that is above ``quiet_db`` is passed over and the line goes on as
+        if EOS had not been drawn. A line that finds no quiet ending within
+        ``end_patience`` frames of its first EOS (or before the frame limit)
+        ends at the quietest EOS it drew. A line draws the same frames up to its
+        first EOS either way, except that lines decoding longer can move bfloat16
+        rounding in the others.
         """
         count = len(prompts)
         if not 1 <= count <= self.max_batch or len(seeds) != count:
@@ -805,11 +841,20 @@ class BatchedDrama3:
         profile["tail_seconds"] = time.perf_counter() - started
 
         started = time.perf_counter()
-        eos = self.model.config.eos_token_id
+        self.continue_past_eos.fill_(end_check is not None)
         produced: list[int | None] = [None] * count
+        # Quiet endings: the step a line first drew EOS, and its quietest ending so
+        # far as (tail level, step).
+        first_end: list[int | None] = [None] * count
+        best_end: list[tuple[float, int] | None] = [None] * count
+        end_level: list[float | None] = [None] * count
+        profile.update(end_checks=0, end_check_seconds=0.0)
         # The line each row decodes: its own, or the one it copies.
         leader = [*range(count), *[0] * (batch - count)]
-        steps = []
+        taken = torch.empty(
+            (batch, max_new_tokens, self.width), dtype=torch.long, device=device
+        )
+        steps = 0
         for step in range(max_new_tokens):
             # Step s touches cache slots up to longest + s.
             kv_len = self.bucket(longest + step + 1)
@@ -825,10 +870,11 @@ class BatchedDrama3:
                     self.capture(batch, kv_len)
                     profile["captured_graphs"] += 1
                     profile["capture_seconds"] += time.perf_counter() - capture_started
-            steps.append(self.sampled[:batch].clone())
-            status = torch.cat((self.sampled[:batch, 0], self.finite[:batch].long()))
-            status = status.tolist()
+            taken[:, step] = self.sampled[:batch]
+            steps = step + 1
+            status = torch.cat((self.wants_end[:batch], self.finite[:batch])).tolist()
             ended = False
+            asking = []
             for row in range(count):
                 if produced[row] is not None:
                     continue
@@ -836,8 +882,33 @@ class BatchedDrama3:
                     raise FloatingPointError(
                         "non-finite logits; refusing to sample invalid audio"
                     )
-                if status[row] == eos:
-                    produced[row] = step
+                if status[row]:
+                    if end_check is None:
+                        produced[row] = first_end[row] = step
+                        ended = True
+                    else:
+                        asking.append(row)
+            if asking:
+                # Would the take end quietly here? It holds the frames before this step.
+                check_started = time.perf_counter()
+                levels = end_check([taken[row, :step] for row in asking])
+                self.synchronize()
+                profile["end_checks"] += len(asking)
+                profile["end_check_seconds"] += time.perf_counter() - check_started
+                for row, level in zip(asking, levels, strict=True):
+                    level = float(level)
+                    if first_end[row] is None:
+                        first_end[row] = step
+                    if best_end[row] is None or level < best_end[row][0]:
+                        best_end[row] = (level, step)
+                    if level <= quiet_db:
+                        produced[row], end_level[row] = step, level
+                        ended = True
+            for row in range(count):
+                start = first_end[row]
+                if produced[row] is None and start is not None and step - start >= end_patience:
+                    # No quiet ending in time: take the quietest one the line drew.
+                    end_level[row], produced[row] = best_end[row]
                     ended = True
             if None not in produced:
                 break
@@ -847,16 +918,26 @@ class BatchedDrama3:
                 self.follow(decoding, idle)
                 for row in idle:
                     leader[row] = decoding
+        for row in range(count):
+            if produced[row] is None and best_end[row] is not None:
+                end_level[row], produced[row] = best_end[row]  # the frame limit came first
         self.synchronize()
-        profile["steps"] = len(steps)
+        profile["steps"] = steps
         profile["decode_seconds"] = (
-            time.perf_counter() - started - profile["capture_seconds"]
+            time.perf_counter()
+            - started
+            - profile["capture_seconds"]
+            - profile["end_check_seconds"]
         )
 
-        sampled = torch.stack(steps, dim=1).cpu()  # [batch, steps, width]
+        sampled = taken[:, :steps].cpu()  # [batch, steps, width]
         results = []
+        profile["endings"] = []
         for row in range(count):
             reason = "length" if produced[row] is None else "eos"
-            frames_made = len(steps) if produced[row] is None else produced[row]
+            frames_made = steps if produced[row] is None else produced[row]
             results.append((sampled[row, :frames_made], reason))
+            profile["endings"].append(
+                {"first_eos_frame": first_end[row], "tail_db": end_level[row]}
+            )
         return results, profile

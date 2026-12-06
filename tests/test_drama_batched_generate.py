@@ -301,3 +301,96 @@ def test_the_allocation_model_knows_the_cache_layouts():
         assert decoder.lines_for(rows) == together
         assert decoder.lines_for(rows - 1) == together
     assert batch_api.MAX_ITEMS % decoder.max_batch == 0
+
+
+def model_whose_lines_end(device, greedy):
+    """The tiny model with its EOS row rigged so lines end at different frames."""
+    model = tiny_model(device)
+    prompts, prefix_rows = prompts_with_shared_reference()
+    head = model.backbone.lm_head.weight
+    first_frames, _ = generate_drama3(model, prompts[0], max_new_tokens=12, **greedy)
+    token = int(first_frames[6, 0])
+    for scale in (1.5, 0.5):
+        with torch.no_grad():
+            head[EOS] = scale * head[token]
+        reference = stock(model, prompts, 40, **greedy)
+        if len({len(frames) for frames, _ in reference}) > 1:
+            break
+    return model, prompts, prefix_rows, reference
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_quiet_ending_is_taken_at_the_first_eos(device, greedy):
+    model, prompts, prefix_rows, reference = model_whose_lines_end(device, greedy)
+    decoder = BatchedDrama3(model, batch_buckets=(4,), kv_buckets=(128,), slot_budget=512)
+    asked = []
+
+    def quiet(takes):
+        asked.extend(len(take) for take in takes)
+        return [-60.0] * len(takes)
+
+    batched, profile = decoder.generate(
+        prompts, [0] * 4, max_new_tokens=40, prefix_rows=prefix_rows, end_check=quiet,
+        **greedy,
+    )
+    assert_same(batched, reference)
+    ended = sorted(len(frames) for frames, reason in reference if reason == "eos")
+    assert sorted(asked) == ended and profile["end_checks"] == len(ended)
+    for (frames, reason), ending in zip(reference, profile["endings"]):
+        assert ending["first_eos_frame"] == (len(frames) if reason == "eos" else None)
+        assert ending["tail_db"] == (-60.0 if reason == "eos" else None)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_loud_ending_is_passed_over_until_the_voice_is_quiet(device, greedy):
+    model, prompts, prefix_rows, reference = model_whose_lines_end(device, greedy)
+    eos_lines = [row for row, (_, reason) in enumerate(reference) if reason == "eos"]
+    decoder = BatchedDrama3(model, batch_buckets=(4,), kv_buckets=(128,), slot_budget=512)
+    # Every take is "loud" for 3 frames past its first EOS, then quiet.
+    asked = []
+
+    def decaying(takes):
+        levels = []
+        for take in takes:
+            take = take.cpu()
+            asked.append(take)
+            first = next(
+                len(reference[row][0]) for row in eos_lines
+                if torch.equal(take[: len(reference[row][0])], reference[row][0])
+            )
+            levels.append(-50.0 if len(take) >= first + 3 else -10.0)
+        return levels
+
+    batched, profile = decoder.generate(
+        prompts, [0] * 4, max_new_tokens=40, prefix_rows=prefix_rows, end_check=decaying,
+        end_patience=30, **greedy,
+    )
+    for row, ((frames, reason), (expected, expected_reason)) in enumerate(zip(batched, reference)):
+        ending = profile["endings"][row]
+        if expected_reason == "length":
+            assert reason == "length" and torch.equal(frames, expected)
+            continue
+        # Up to its first EOS the take is unchanged; it ends later, at an EOS it
+        # drew once quiet, with no EOS among its frames.
+        assert ending["first_eos_frame"] == len(expected)
+        assert torch.equal(frames[: len(expected)], expected)
+        assert (frames[:, 0] != EOS).all()
+        if reason == "eos" and ending["tail_db"] == -50.0:
+            assert len(frames) >= len(expected) + 3
+            assert any(torch.equal(take, frames) for take in asked)
+        else:  # no quiet EOS before the frame limit: the first, as loud as any
+            assert ending["tail_db"] == -10.0 and len(frames) == len(expected)
+    assert any(ending["tail_db"] == -50.0 for ending in profile["endings"])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_line_without_a_quiet_ending_keeps_its_quietest_eos(device, greedy):
+    model, prompts, prefix_rows, reference = model_whose_lines_end(device, greedy)
+    decoder = BatchedDrama3(model, batch_buckets=(4,), kv_buckets=(128,), slot_budget=512)
+    batched, profile = decoder.generate(
+        prompts, [0] * 4, max_new_tokens=40, prefix_rows=prefix_rows,
+        end_check=lambda takes: [0.0] * len(takes), end_patience=4, **greedy,
+    )
+    # Never quiet: after 4 more frames each line falls back to its first EOS.
+    assert_same(batched, reference)
+    assert profile["steps"] > max(len(frames) for frames, _ in reference if _ == "eos")

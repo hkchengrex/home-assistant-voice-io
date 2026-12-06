@@ -64,6 +64,14 @@ def test_batch_sends_texts_settings_and_padded_reference_slots(tmp_path):
     assert result.audio_paths == tuple(out)
 
 
+def test_quiet_ending_is_sent_only_to_turn_it_off(tmp_path):
+    client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))]))
+    _generator(client).generate_batch(texts=["一"])
+    assert len(client.calls[0][0]) == 13  # the Space's default, which is on
+    _generator(client).generate_batch(texts=["一"], quiet_ending=False)
+    assert client.calls[1][0][13:] == (False,)
+
+
 def test_references_require_consent_and_transcripts(tmp_path):
     reference = _wav(tmp_path / "ref.wav")
     generator = _generator(FakeClient())
@@ -141,7 +149,9 @@ def test_cli_downloads_candidates_with_report(tmp_path, monkeypatch, capsys):
     assert batch["texts"] == ["一。", "二。"]
     assert batch["references"] == [DramaReference((tmp_path / "r.wav").resolve(), "書き起こし")]
     assert batch["settings"].seed == 3 and batch["consent_to_upload"] is True
+    assert batch["quiet_ending"] is True
     report = json.loads(next(out.glob("*.json")).read_text(encoding="utf-8"))
+    assert report["settings"]["quiet_ending"] is True
     assert [f["text"] for f in report["files"]] == ["一。", "二。"]
     assert len(list(out.glob("*.wav"))) == 2
     assert "line(s) [2] hit --max-frames" in capsys.readouterr().out

@@ -158,6 +158,11 @@ def _parser() -> argparse.ArgumentParser:
     drama.add_argument("--top-k", type=int, default=30)
     drama.add_argument("--max-frames", type=int, default=512, help="per line; 512 is about 24 s")
     drama.add_argument("--seed", type=int, default=-1, help="base seed; line i uses seed + i")
+    drama.add_argument(
+        "--no-quiet-ending", dest="quiet_ending", action="store_false",
+        help="end each line at the model's first end-of-speech token, even while the voice "
+             "is still loud (by default a line ends only once its voice has decayed)",
+    )
     drama.add_argument("--space", default=DEFAULT_DRAMA_SPACE_ID)
     drama.add_argument("--attempts", type=int, default=2)
     drama.add_argument(
@@ -647,6 +652,7 @@ def _drama_generate(args: argparse.Namespace) -> None:
                 top_k=args.top_k, max_frames=args.max_frames, seed=args.seed,
             ),
             consent_to_upload=args.confirm_upload,
+            quiet_ending=args.quiet_ending,
         )
         output = args.output_dir
         output.mkdir(parents=True, exist_ok=True)
@@ -666,6 +672,7 @@ def _drama_generate(args: argparse.Namespace) -> None:
             "settings": {
                 "caption": args.caption, "temperature": args.temperature, "top_p": args.top_p,
                 "top_k": args.top_k, "max_frames": args.max_frames, "seed": args.seed,
+                "quiet_ending": args.quiet_ending,
             },
             "references": [
                 {"audio": str(path), "transcript": transcript}

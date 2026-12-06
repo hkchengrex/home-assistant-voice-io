@@ -60,8 +60,21 @@ It returns 44.1 kHz mono PCM16 WAV files in input order and a JSON report with
 reference-encoding, generation and GPU-task seconds, a `profile` of the decoding
 phases, the GPU seconds reserved, the seconds spent getting a GPU
 (`allocation_seconds`), and each line's seed, caption, frame count and finish reason
-(`eos`, or `length` when cut off by the frame limit). Validation happens before
-allocation, and both endpoints share a one-job queue.
+(`eos`, or `length` when cut off by the frame limit), the frame at which it first
+drew end-of-speech (`first_eos_frame`) and how loud its end is (`tail_db`, see
+below). Validation happens before allocation, and both endpoints share a one-job
+queue.
+
+**Quiet ending** (the last input of both endpoints, on by default; a client that
+does not send it gets it on). The model sometimes draws end-of-speech while the
+voice is still loud, so the take stops mid-sound. With quiet ending on, the Space
+decodes the last 32 frames of a line each time it draws end-of-speech and lets it
+end only when the power of its last two frames (93 ms) is at least 40 dB below
+the loudest of those frames. Otherwise the line goes on with the frame it would
+have drawn without end-of-speech, from the same sampling noise. A line that finds
+no quiet ending within 16 frames (0.74 s) of its first end-of-speech, or before
+the frame limit, ends at the quietest one it drew, so it is never cut earlier than
+without the option. Off, every line ends at its first end-of-speech, as before.
 
 Line `i` uses `base_seed + i`. Sampling noise is a function of the line's seed and
 decode step, so repeating a request reproduces its takes. Rounding depends on how
@@ -84,6 +97,11 @@ made before batched decoding.
   reading expert weights, which is bound by memory bandwidth.
 - **The codec decodes the lines together**, bounded so its activations fit beside
   the model.
+- **Quiet-ending checks** decode 32 frames per line that drew end-of-speech, all
+  such lines of a step in one codec call, while the other lines wait. The
+  profile reports them as `end_checks` and `end_check_seconds`. They need no extra
+  reservation: a line that is checked ends at most 16 frames after its first
+  end-of-speech, far inside the frame limit the reservation assumes.
 - **GPU time reserved** is what the request needs if every line runs to the frame
   limit: 12 s of setup, the decode steps of each round and the codec. A request
   that could not finish within 120 s is refused before allocation; send fewer
@@ -146,6 +164,17 @@ tags with one reference, and a caption with tags and three references: all lines
 ended at `eos`, and a Whisper round-trip found no tag read aloud and no dropped
 words.
 
+Quiet ending (December 5, 2026): twelve short lines with three references,
+temperature 1.0, top-p 0.9, top-k 30, base seed 100, each request made with the
+option off and on. Off, the last 100 ms of a take sat 15–39 dB below its loudest
+frame (−34 to −53 dBFS), 7 of 12 within 25 dB. On, 11 takes went on 1–3 frames
+(46–139 ms) and ended 38–77 dB below it (−56 to −93 dBFS); the twelfth already
+ended quietly and was unchanged. No line needed the 16-frame fallback. Up to the
+original ending the waveforms differed by at most 0.0021 of full scale. The
+checks took 0.35 s for 21 line-checks in an 8-line request (about 17 ms each) and
+0.71 s for 9 in the first request after a restart, while the request's decode
+steps grew by one.
+
 ## Tests
 
 `tests/test_drama_space_batch.py` needs no model. `tests/test_drama_batched_generate.py`
@@ -162,6 +191,7 @@ voice-io drama-generate --text-file lines.txt --output-dir drama-candidates `
 This only downloads candidates and a JSON report for review; it never publishes to
 a playback library. `--caption` applies to every line; from Python,
 `HuggingFaceDramaGenerator.generate_batch(captions=[...])` gives lines their own
-(one entry per line: a caption, `""` for none, or `None` for the shared one). The client fetches the clips of a batch over shared
+(one entry per line: a caption, `""` for none, or `None` for the shared one).
+`--no-quiet-ending` (`quiet_ending=False` from Python) turns quiet ending off. The client fetches the clips of a batch over shared
 connections, several at a time. Asset processing trims and normalizes but keeps the
 44.1 kHz rate, so resample approved takes first if a library expects another rate.
