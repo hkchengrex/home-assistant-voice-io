@@ -595,12 +595,6 @@
     $("controls-error").hidden = true;
     return controls;
   }
-  function requireConsent() {
-    if ($("consent").checked) return;
-    $("consent").focus();
-    $("consent").closest("label").scrollIntoView({block: "center", behavior: "smooth"});
-    throw new Error("Tick the upload consent under Controls before generating.");
-  }
   function queueNote() {
     const running = data.jobs.find(j => j.status === "running");
     const queued = data.jobs.filter(j => j.status === "queued");
@@ -630,7 +624,6 @@
     $("select-phrases").textContent = data.phrases.some(p => p.group === ui.group && !p.archived) && data.phrases.filter(p => p.group === ui.group && !p.archived).every(p => ui.selected.has(p.id)) ? "Select none" : "Select all";
   }
   async function generate(payload, message) {
-    requireConsent();
     const result = await post("generate", {request_id: requestId(), consent_to_upload: true, ...payload});
     const job = result.job;
     const position = job ? byId(data.jobs, job.id) : null;
@@ -1332,7 +1325,6 @@
     render();
     notice("Controls saved as the form's defaults.");
   }));
-  $("consent").addEventListener("change", renderSummary);
   // Checker.
   $("checker-device").addEventListener("change", () => {
     const device = $("checker-device").value;

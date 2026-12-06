@@ -78,7 +78,7 @@ Studio remembers the form between visits; the command line never reads or change
 
 ## Generate
 
-Select lines, set the controls, confirm the upload and choose **Generate**. A job
+Select lines, set the controls and choose **Generate**. A job
 holds 1–32 lines and at most 64 takes. Studio sends it to the Space in calls of up to
 16 lines, as many as fit the Space's GPU time budget: long references and a high max
 frames mean fewer lines per call. Each take is saved twice: the Space's WAV exactly as
