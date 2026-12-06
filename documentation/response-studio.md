@@ -117,7 +117,9 @@ line, and the issues located in the line. Differences in laughs, sighs and fille
 shown separately and do not fail a take. See [how checking works](take-checking.md).
 
 The model is downloaded on first use and runs on the CPU by default; choose **cuda**
-in the checker settings to use a GPU. **Recheck** queues a take again (its last result
+in the checker settings to use a GPU (on Windows the `check` extra brings the CUDA
+libraries it needs). If CUDA cannot run, the checker reports itself unavailable rather
+than switching to the CPU. **Recheck** queues a take again (its last result
 stays visible until the new one replaces it); upgraded OmniVoice takes can be
 rechecked too. The checker status shows whether it is loading, checking, idle or
 unavailable; without the `check` extra it says how to install it, and takes wait as

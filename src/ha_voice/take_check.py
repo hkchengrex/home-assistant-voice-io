@@ -13,10 +13,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+import importlib.util
 import math
 import os
 from pathlib import Path
 import re
+import sys
 import threading
 import time
 from typing import Any, Protocol
@@ -300,8 +302,47 @@ class CheckResult:
 # ------------------------------------------------------------------------- ASR
 
 
+_cuda_library_dirs: list[str] = []
+_cuda_dll_handles: list[Any] = []  # kept open: closing one removes its directory again
+
+
+def _nvidia_library_dirs() -> list[Path]:
+    """The ``bin`` folders of the installed NVIDIA wheels (``site-packages/nvidia/*/bin``)."""
+    try:
+        spec = importlib.util.find_spec("nvidia")
+    except (ImportError, ValueError):
+        return []
+    roots = list(spec.submodule_search_locations or ()) if spec is not None else []
+    return sorted({path for root in roots for path in Path(root).glob("*/bin") if path.is_dir()})
+
+
+def _register_cuda_libraries() -> list[str]:
+    """Let CTranslate2 load the CUDA 12 cuBLAS and cuDNN DLLs of the NVIDIA wheels.
+
+    On Windows the ``check`` extra installs ``nvidia-cublas-cu12`` and
+    ``nvidia-cudnn-cu12``, whose DLLs sit in ``site-packages/nvidia/*/bin`` where
+    Windows does not look. Each folder is added as a DLL directory and to the front of
+    ``PATH``: cuDNN loads its sub-libraries by name, which only ``PATH`` reaches. This
+    runs before CTranslate2 first needs CUDA, is idempotent, and does nothing on other
+    platforms, where CUDA comes from the system. Returns the folders registered so far.
+    """
+    if sys.platform != "win32":
+        return []
+    added = []
+    for directory in map(str, _nvidia_library_dirs()):
+        if directory in _cuda_library_dirs:
+            continue
+        _cuda_dll_handles.append(os.add_dll_directory(directory))
+        _cuda_library_dirs.append(directory)
+        added.append(directory)
+    if added:
+        os.environ["PATH"] = os.pathsep.join([*added, os.environ.get("PATH", "")]).rstrip(os.pathsep)
+    return list(_cuda_library_dirs)
+
+
 class _WhisperTranscriber:
     def __init__(self, device: str, cpu_threads: int) -> None:
+        self._cuda_libraries = _register_cuda_libraries()
         try:
             from faster_whisper import WhisperModel
         except ImportError as exc:
@@ -336,10 +377,17 @@ class _WhisperTranscriber:
                 pass
         except Exception as exc:
             self._model = None
+            if sys.platform != "win32":
+                remedy = "install the CUDA 12 cuBLAS and cuDNN libraries that CTranslate2 needs"
+            elif self._cuda_libraries:
+                remedy = ("check the GPU driver supports CUDA 12 and reinstall the check extra "
+                          f"(its NVIDIA libraries are in {', '.join(self._cuda_libraries)})")
+            else:
+                remedy = ("install the check extra again: on Windows it brings the CUDA 12 "
+                          "cuBLAS and cuDNN wheels, and none are installed")
             raise CheckerUnavailable(
                 f"faster-whisper {ASR_MODEL} loaded on CUDA but could not run ({exc}). "
-                "Switch the checker back to CPU, or install the CUDA 12 cuBLAS and cuDNN "
-                "libraries that CTranslate2 needs."
+                f"Switch the checker back to CPU, or {remedy}."
             ) from exc
 
     def transcribe(self, samples: np.ndarray, sample_rate: int) -> Transcript:

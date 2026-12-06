@@ -594,3 +594,112 @@ def test_whisper_transcriber_cuda_is_opt_in_and_load_failures_are_unavailable(mo
         whisper_transcriber("tpu")
     with pytest.raises(ValueError):
         whisper_transcriber(cpu_threads=0)
+
+
+def test_a_cuda_failure_never_falls_back_to_cpu(monkeypatch):
+    created = _fake_faster_whisper(monkeypatch, run_fail=True)
+    with pytest.raises(CheckerUnavailable):
+        whisper_transcriber("cuda")
+    assert created["init"]["device"] == "cuda"
+    assert created["loads"] == [True]  # one CUDA load, no second attempt on the CPU
+
+
+# --- CUDA libraries from the NVIDIA wheels (Windows) ----------------------------------
+
+
+def _find_nvidia(*roots):
+    def find_spec(name):
+        return SimpleNamespace(submodule_search_locations=list(roots)) if name == "nvidia" else None
+
+    return SimpleNamespace(util=SimpleNamespace(find_spec=find_spec))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_cuda_libraries(monkeypatch):
+    """Keep this process's DLL directories and PATH as they were, whatever is installed."""
+    monkeypatch.setattr(take_check, "importlib", _find_nvidia())
+    monkeypatch.setattr(take_check, "_cuda_library_dirs", [])
+    monkeypatch.setattr(take_check, "_cuda_dll_handles", [])
+    monkeypatch.setenv("PATH", take_check.os.environ.get("PATH", ""))
+
+
+@pytest.fixture
+def nvidia_wheels(monkeypatch, tmp_path):
+    """A fake ``site-packages/nvidia`` with cuBLAS, cuDNN and NVRTC, on Windows."""
+    root = tmp_path / "site-packages" / "nvidia"
+    bins = [root / name / "bin" for name in ("cublas", "cuda_nvrtc", "cudnn")]
+    for path in bins:
+        path.mkdir(parents=True)
+    (root / "cudnn" / "include").mkdir()  # only bin folders are registered
+    added = []
+
+    take_check._tagger()  # load the tokenizer first: it may add DLL directories of its own
+    monkeypatch.setattr(take_check, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(take_check, "importlib", _find_nvidia(str(root)))
+    monkeypatch.setattr(take_check.os, "add_dll_directory", lambda path: added.append(path) or path,
+                        raising=False)
+    monkeypatch.setenv("PATH", "C:\\Windows")
+    return SimpleNamespace(bins=[str(path) for path in bins], added=added)
+
+
+def test_windows_registers_nvidia_wheel_dlls_before_loading_whisper(monkeypatch, nvidia_wheels):
+    seen = {}
+
+    class WhisperModel:
+        def __init__(self, model, **kwargs):
+            # CTranslate2 must already find the DLLs when the model is created.
+            seen["added"] = list(nvidia_wheels.added)
+            seen["path"] = take_check.os.environ["PATH"]
+
+        def transcribe(self, audio, **kwargs):
+            return iter(()), SimpleNamespace(language="ja")
+
+    module = ModuleType("faster_whisper")
+    module.WhisperModel = WhisperModel
+    monkeypatch.setitem(sys.modules, "faster_whisper", module)
+
+    assert whisper_transcriber("cuda").name == "faster-whisper:large-v3:cuda:float16"
+    assert seen["added"] == nvidia_wheels.bins
+    # Prepended, so these DLLs win over any older CUDA on PATH (cuDNN loads by name).
+    assert seen["path"].split(take_check.os.pathsep) == [*nvidia_wheels.bins, "C:\\Windows"]
+
+
+def test_nvidia_dll_registration_is_idempotent(nvidia_wheels):
+    assert take_check._register_cuda_libraries() == nvidia_wheels.bins
+    assert take_check._register_cuda_libraries() == nvidia_wheels.bins
+    assert nvidia_wheels.added == nvidia_wheels.bins
+    assert take_check.os.environ["PATH"].split(take_check.os.pathsep) == [*nvidia_wheels.bins, "C:\\Windows"]
+
+
+def test_nvidia_dll_registration_does_nothing_off_windows(monkeypatch, nvidia_wheels):
+    monkeypatch.setattr(take_check, "sys", SimpleNamespace(platform="linux"))
+    assert take_check._register_cuda_libraries() == []
+    assert nvidia_wheels.added == []
+    assert take_check.os.environ["PATH"] == "C:\\Windows"
+
+
+def test_windows_cuda_failure_without_nvidia_wheels_says_to_reinstall(monkeypatch, nvidia_wheels):
+    monkeypatch.setattr(take_check, "importlib", _find_nvidia())
+    _fake_faster_whisper(monkeypatch, run_fail=True)
+    with pytest.raises(CheckerUnavailable, match="back to CPU.*check extra.*none are installed"):
+        whisper_transcriber("cuda")
+    assert nvidia_wheels.added == []
+
+
+def test_windows_cuda_failure_names_the_registered_nvidia_folders(monkeypatch, nvidia_wheels):
+    _fake_faster_whisper(monkeypatch, run_fail=True)
+    with pytest.raises(CheckerUnavailable, match="cublas64_12.dll.*back to CPU") as caught:
+        whisper_transcriber("cuda")
+    assert all(path in str(caught.value) for path in nvidia_wheels.bins)
+
+
+def test_check_extra_adds_cuda_wheels_only_on_windows():
+    import tomllib
+
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text("utf-8"))
+    nvidia = [spec for spec in project["project"]["optional-dependencies"]["check"]
+              if spec.startswith("nvidia-")]
+    assert {spec.split("==")[0] for spec in nvidia} == {"nvidia-cublas-cu12", "nvidia-cudnn-cu12"}
+    # The Surface Go (Linux, CPU only) must not install them.
+    assert all(spec.endswith("; sys_platform == 'win32' and platform_machine == 'AMD64'")
+               for spec in nvidia)

@@ -1391,7 +1391,9 @@ gets <strong>pass</strong>, <strong>warn</strong> or <strong>fail</strong>, a wo
 line, and the issues located in the line. Differences in laughs, sighs and fillers are
 shown separately and do not fail a take. See <a href="../take-checking/">how checking works</a>.</p>
 <p>The model is downloaded on first use and runs on the CPU by default; choose <strong>cuda</strong>
-in the checker settings to use a GPU. <strong>Recheck</strong> queues a take again (its last result
+in the checker settings to use a GPU (on Windows the <code>check</code> extra brings the CUDA
+libraries it needs). If CUDA cannot run, the checker reports itself unavailable rather
+than switching to the CPU. <strong>Recheck</strong> queues a take again (its last result
 stays visible until the new one replaces it); upgraded OmniVoice takes can be
 rechecked too. The checker status shows whether it is loading, checking, idle or
 unavailable; without the <code>check</code> extra it says how to install it, and takes wait as

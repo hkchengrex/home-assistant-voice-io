@@ -28,7 +28,15 @@ Hugging Face into its usual cache; later runs reuse it. The checker runs on the 
 CUDA GPU can be selected instead, but only explicitly: a broken CUDA installation can
 stop the process rather than report an error. On CUDA the checker transcribes half a
 second of silence while loading, so missing cuBLAS or cuDNN libraries make it report
-itself unavailable (switch back to CPU) instead of failing or hanging on a take.
+itself unavailable (switch back to CPU) instead of failing or hanging on a take. It
+never falls back to the CPU on its own: each result records the device it ran on, such
+as `faster-whisper:large-v3:cuda:float16`.
+
+On 64-bit Windows the `check` extra also installs the CUDA 12 cuBLAS and cuDNN wheels
+(`nvidia-cublas-cu12` and `nvidia-cudnn-cu12`, about 1.3 GB), and the checker adds
+their DLL folders to the library search path before loading the model, so a GPU
+checker needs only the NVIDIA driver, not the CUDA toolkit. On Linux and macOS the
+extra leaves CUDA to the system.
 
 If the extra or the model is missing, the checker reports itself as unavailable with
 the install command instead of checking.

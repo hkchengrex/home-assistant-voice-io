@@ -24,7 +24,15 @@ dependencies = ["numpy>=1.26,<3"]
 
 [project.optional-dependencies]
 capture = ["sounddevice>=0.5,<1"]
-check = ["faster-whisper==1.2.1", "fugashi==1.5.2", "unidic-lite==1.0.8"]
+# On Windows CTranslate2 needs the CUDA 12 cuBLAS and cuDNN DLLs for a GPU checker;
+# take_check registers these wheels' folders. Linux and macOS are unaffected.
+check = [
+  "faster-whisper==1.2.1",
+  "fugashi==1.5.2",
+  "unidic-lite==1.0.8",
+  "nvidia-cublas-cu12==12.9.2.10; sys_platform == 'win32' and platform_machine == 'AMD64'",
+  "nvidia-cudnn-cu12==9.29.0.40; sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
 vad = ["webrtcvad-wheels==2.0.14"]
 silero = ["onnxruntime==1.22.1"]
 dev = ["av>=18.1,<19", "build>=1,<2", "pytest>=8,<9", "sounddevice>=0.5,<1"]
