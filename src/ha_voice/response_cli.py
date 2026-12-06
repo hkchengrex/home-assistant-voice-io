@@ -264,7 +264,12 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     controls = generate.add_argument_group("controls (omitted ones use the built-in defaults)")
     controls.add_argument("--reference", type=_hex32, nargs="+", action="extend", metavar="ID",
                           help="0-3 reference ids, in order")
-    controls.add_argument("--caption", help="voice and style description (no square brackets)")
+    controls.add_argument("--caption", help="voice and style description (no square brackets) for every "
+                          "line without a --group-caption or --line-caption")
+    controls.add_argument("--group-caption", nargs=2, action="append", metavar=("GROUP", "CAPTION"),
+                          help="caption for this group's lines (repeat per group; \"\" for none)")
+    controls.add_argument("--line-caption", nargs=2, action="append", metavar=("LINE_ID", "CAPTION"),
+                          help="caption for this line, over its group's (repeat per line; \"\" for none)")
     controls.add_argument("--temperature", type=float)
     controls.add_argument("--top-p", type=float)
     controls.add_argument("--top-k", type=int)
@@ -516,6 +521,27 @@ def _overrides(args: argparse.Namespace) -> dict[str, Any]:
     return changed
 
 
+def _caption_flags(args: argparse.Namespace) -> dict[str, dict[str, str]]:
+    """``group_captions`` and ``line_captions`` for the core, from the repeated flags."""
+    result: dict[str, dict[str, str]] = {}
+    for flag, key, pairs in (("--group-caption", "group_captions", args.group_caption),
+                             ("--line-caption", "line_captions", args.line_caption)):
+        captions: dict[str, str] = {}
+        for name, caption in pairs or []:
+            if name.startswith("--") or caption.startswith("--"):
+                # argparse hands over the next option when a value is missing.
+                raise UsageError(f"{flag} takes two values, a name and a caption; "
+                                 f"got {name!r} {caption!r}.")
+            if flag == "--line-caption" and not _HEX32.fullmatch(name):
+                raise UsageError(f"{flag} needs a 32-character lowercase hex line id, not {name!r}.")
+            if name in captions:
+                raise UsageError(f"{flag} {name} is given twice.")
+            captions[name] = caption
+        if captions:
+            result[key] = captions
+    return result
+
+
 def _generate_request(session: _Session) -> tuple[dict[str, Any], list[str]]:
     """The core ``generate`` body and the reference ids it will upload."""
     args = session.args
@@ -537,10 +563,15 @@ def _generate_request(session: _Session) -> tuple[dict[str, Any], list[str]]:
         raise UsageError("--like, --replace and --replace-failed always use new random seeds; drop --seed.")
     if (args.replace or args.replace_failed or args.retry) and args.takes is not None:
         raise UsageError("--takes applies to new lines and --like only.")
-    if args.retry and overrides:
-        raise UsageError("--retry reuses the job's own controls; drop the control flags.")
+    captions = _caption_flags(args)
+    if args.retry and (overrides or captions):
+        raise UsageError("--retry reuses the job's own controls and captions; drop the control flags.")
     body: dict[str, Any] = {"request_id": args.request_id or uuid4().hex,
-                            "consent_to_upload": True, "save_controls": False}
+                            "consent_to_upload": True, "save_controls": False, **captions}
+    if fresh_seeds and args.caption is None:
+        # Each new take keeps the caption of the take it replaces or varies, unless
+        # --caption (or a group or line caption) says otherwise.
+        body["keep_captions"] = True
     state = session.snapshot()
 
     if args.like:
@@ -739,6 +770,8 @@ def _take_text(take: dict[str, Any]) -> list[str]:
         extra.append("published")
     lines = [f"  take {take['id']}  {take['group']}  {', '.join(extra)}  {_check_summary(take)}",
              f"    {take['text']}"]
+    if take.get("backend") == "drama" and (take.get("settings") or {}).get("caption"):
+        lines.append(f"    caption: {take['settings']['caption']}")
     check = take.get("check") or {}
     if check.get("status") in ("warn", "fail"):
         lines.append(f"    heard: {check.get('heard_text', '')}")
@@ -752,7 +785,11 @@ def _job_text(job: dict[str, Any]) -> str:
     controls = job.get("controls") or {}
     if job.get("backend") == "drama":
         refs = ",".join(ref["id"] for ref in controls.get("references", [])) or "none"
-        summary = (f"refs={refs} caption={controls.get('caption', '')!r} temperature={controls.get('temperature')} "
+        caption = f"caption={controls.get('caption', '')!r}"
+        if controls.get("captions"):
+            distinct = list(dict.fromkeys(controls["captions"]))
+            caption = f"captions (per line, {len(distinct)} distinct)={distinct!r}"
+        summary = (f"refs={refs} {caption} temperature={controls.get('temperature')} "
                    f"top_p={controls.get('top_p')} top_k={controls.get('top_k')} "
                    f"max_frames={controls.get('max_frames')} seed={controls.get('seed')}")
     else:

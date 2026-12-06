@@ -155,7 +155,7 @@ Choose what to generate with exactly one of:
 | Option | Generates |
 | --- | --- |
 | `--group G --text T …` or `--group G --text-file F` | the lines (found or created in the group), `--takes` each |
-| `--phrase LINE_ID …` | existing lines, `--takes` each |
+| `--phrase LINE_ID …` | existing lines, `--takes` each; they may come from several groups |
 | `--like TAKE_ID [--takes N]` | more like this take: its controls, new random seeds |
 | `--replace TAKE_ID …` | one new take per given take (linked by `replaces`), new random seeds |
 | `--replace-failed JOB_ID` | one new take per take of that job whose check failed: its controls, new seeds |
@@ -164,13 +164,16 @@ Choose what to generate with exactly one of:
 Controls are explicit on every run. Each flag you leave out takes the built-in default
 below, never what the user last typed in Studio, so the same command always means the
 same thing. `--like` and `--replace-failed` start from the source's controls instead,
-and the flags you give override them. The resolved controls are in `job.controls` and
-in every take's `settings`.
+and the flags you give override them. `--like`, `--replace` and `--replace-failed` also
+keep each take's own caption (see [Captions per group or line](#captions-per-group-or-line)).
+The resolved controls are in `job.controls` and in every take's `settings`.
 
 | Flag | Default | Range and meaning |
 | --- | --- | --- |
 | `--reference ID …` | none | 0–3 references, sent in this order; needs `--confirm-upload` |
-| `--caption` | empty | voice and style description, at most 300 characters, no square brackets |
+| `--caption` | empty | voice and style description, at most 300 characters, no square brackets; for every line without a group or line caption |
+| `--group-caption GROUP CAPTION` | none | the caption of that group's lines; repeat once per group |
+| `--line-caption LINE_ID CAPTION` | none | the caption of that line, over its group's; repeat once per line |
 | `--temperature` | 1.0 | above 0, at most 2; higher is more varied |
 | `--top-p` | 0.9 | above 0, at most 1 |
 | `--top-k` | 30 | 1–100 |
@@ -180,6 +183,48 @@ in every take's `settings`.
 
 A job holds 1–32 lines and at most 64 takes. `--like`, `--replace` and
 `--replace-failed` always use new random seeds, so `--seed` is refused with them.
+
+#### Captions per group or line
+
+A caption describes the voice and delivery, and the right one depends on the line: a
+welcome may be bright and a good-night soft. Give each group (or line) its own caption
+and generate them all in one job; lines with different captions still go to the Space
+together, in one call where they fit. For each line the most specific caption wins:
+
+1. `--line-caption LINE_ID CAPTION` for that line;
+2. `--group-caption GROUP CAPTION` for the line's group;
+3. `--caption`;
+4. otherwise: the caption of the take being replaced or varied (`--like`, `--replace`,
+   `--replace-failed`), or none for new lines.
+
+An empty caption (`""`) means no caption for those lines. A group or line caption must
+match a line of the job, and each group or line may be named once. `--retry` keeps
+each remaining line's caption and accepts no caption flags.
+
+Lines from several groups are generated together with `--phrase`. For example, one line
+from each of four groups, each group with its own caption, three references in this
+order, fixed seed 100, one take each:
+
+```shell
+voice-io --config voice-data/commands.toml responses generate \
+  --phrase LINE_ID LINE_ID_2 LINE_ID_3 LINE_ID_4 \
+  --group-caption welcome "明るく親しみやすい若い女性の声。" \
+  --group-caption good_night "落ち着いた優しい若い女性の声。穏やかで、少しゆっくりした話し方。" \
+  --group-caption lights_on "落ち着いた優しい若い女性の声。" \
+  --group-caption bye "明るく親しみやすい若い女性の声。自然で軽やかな話し方。" \
+  --reference REFERENCE_ID REFERENCE_ID_2 REFERENCE_ID_3 --seed 100 --takes 1 \
+  --confirm-upload --response-workspace voice-data/response-studio --json
+```
+
+The fixed seed counts across the whole job: the i-th take gets seed 100 + i whichever
+group it belongs to.
+
+Every take's `settings.caption` is the exact caption that take used, so comparing the
+`settings` of takes still tells which controls work. When a job's lines have different
+captions, `job.controls.captions` lists the caption of each entry of `job.entries`, in
+order, and `job.controls.caption` is the default for lines without their own: `--caption`,
+or the source job's caption for `--replace-failed` and `--retry`. When
+they all share one caption, `captions` is absent and `caption` is that caption.
 
 While you wait, stderr says what is happening, for example that another job (from
 Studio or another agent) is running and yours starts after it. The command has no
@@ -276,7 +321,8 @@ status with `"changed": true`.
 Change what the notes ask for and generate again: new lines, `--like TAKE_ID` for more
 of a kept take, or `--replace TAKE_ID` with the controls you want for rejected takes
 (`--replace` starts from the built-in defaults, so give every control you need again,
-copying them from the take's `settings`):
+copying them from the take's `settings`; only the caption is kept from each replaced
+take unless you give a caption flag):
 
 ```shell
 voice-io --config voice-data/commands.toml responses generate --like TAKE_ID --takes 3 \

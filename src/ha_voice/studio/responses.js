@@ -296,7 +296,10 @@
   function controlsSummary(controls) {
     if (!controls || !("caption" in controls)) return "OmniVoice settings";
     const parts = [referenceNames(controls.references)];
-    parts.push(controls.caption ? `“${controls.caption}”` : "no caption");
+    // A job whose lines have their own captions lists them in `captions` (one per take).
+    const captions = Array.isArray(controls.captions) ? [...new Set(controls.captions)] : null;
+    if (captions && captions.length > 1) parts.push(`${captions.length} captions: ${captions.map(c => c ? `“${c}”` : "none").join(" / ")}`);
+    else parts.push(controls.caption ? `“${controls.caption}”` : "no caption");
     parts.push(`temperature ${controls.temperature}`, `top-p ${controls.top_p}`, `top-k ${controls.top_k}`, `${controls.max_frames} frames`);
     if (controls.seed !== -1 && controls.seed !== undefined) parts.push(`seed ${controls.seed}`);
     return parts.join(" · ");

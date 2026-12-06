@@ -76,6 +76,12 @@ controls can be reused exactly. There are no presets.
 
 Studio remembers the form between visits; the command line never reads or changes it.
 
+The form gives one caption to every line of a run. A job can also give each group or
+line its own caption; such jobs are made from the command line (`--group-caption`,
+`--line-caption`, see [Generate responses as an agent](response-agents.md#captions-per-group-or-line)).
+Studio shows them like any other job: the job lists its distinct captions, and each
+take shows the exact caption it was made with.
+
 ## Generate
 
 Select lines, set the controls and choose **Generate**. A job
@@ -93,7 +99,8 @@ the other way round). **Cancel** stops a queued job at once, or a running job af
 the call in flight; the takes already received are kept.
 
 If a job fails or is interrupted, its finished takes stay. **Retry** generates only
-the unfinished lines, with the same controls (a fixed seed continues where it stopped).
+the unfinished lines, with the same controls (a fixed seed continues where it stopped)
+and each line's own caption.
 Nothing is ever retried or re-rolled automatically, so quota is spent only when you or
 an agent asks.
 
@@ -116,10 +123,11 @@ unavailable; without the `check` extra it says how to install it, and takes wait
 ## Replace failed takes
 
 **Replace failed takes** on a job creates a new job with one take per failed take,
-new random seeds, and the job's controls unless you change them. Each replacement is
-linked to the take it replaces. **Regenerate** does the same for the takes you select,
-in any review state. **More like this** makes more takes of one line with a take's
-controls and new seeds.
+new random seeds, and the job's controls unless you change them; each replacement keeps
+the caption of the take it replaces. Each replacement is linked to the take it
+replaces. **Regenerate** does the same for the takes you select, in any review state,
+with the form's controls (its caption included). **More like this** makes more takes of
+one line with a take's controls, caption included, and new seeds.
 
 ## Review
 
@@ -132,8 +140,9 @@ its microphone. **Blind mode** hides the controls and check results while you li
 
 The comparison table groups takes made with identical references, caption, sampling
 and max frames (the seed is not part of a group), with their check results, ratings
-and reviews, so you can see which controls work best. **Copy controls** puts a take's
-controls into the form for the next run.
+and reviews, so you can see which controls work best. Each take counts with the caption
+it was made with, so the lines of a job with several captions fall into several groups.
+**Copy controls** puts a take's controls into the form for the next run.
 
 ## Publish
 

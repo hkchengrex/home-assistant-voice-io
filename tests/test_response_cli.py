@@ -657,6 +657,50 @@ def test_replace_and_replace_failed_and_retry(env, capsys):
         assert len(calls(env, "generate")) == before
 
 
+def test_group_and_line_captions_reach_the_core(env, capsys):
+    code, _, _ = responses(
+        env, capsys, "generate", "--phrase", GOOD_MORNING, WARM_LIGHTS, "--caption", "普通の声",
+        "--group-caption", "welcome", "明るい声", "--group-caption", "lights_on", "",
+        "--line-caption", WARM_LIGHTS, "低い声", "--seed", "100",
+    )
+    assert code == 0
+    body = calls(env, "generate")[-1][0]
+    assert body["controls"] == {**DEFAULTS, "caption": "普通の声", "seed": 100}
+    assert body["group_captions"] == {"welcome": "明るい声", "lights_on": ""}
+    assert body["line_captions"] == {WARM_LIGHTS: "低い声"}
+    assert "keep_captions" not in body
+
+    code, _, _ = responses(env, capsys, "generate", "--phrase", GOOD_MORNING)
+    body = calls(env, "generate")[-1][0]
+    assert not {"group_captions", "line_captions", "keep_captions"} & set(body)
+
+
+def test_replace_like_and_replace_failed_keep_each_takes_caption(env, capsys):
+    for argv in (["--replace", PENDING_TAKE], ["--replace", PENDING_TAKE, "--temperature", "0.5"],
+                 ["--like", KEPT_TAKE], ["--like", KEPT_TAKE, "--top-k", "10"],
+                 ["--replace-failed", DONE_JOB], ["--replace-failed", DONE_JOB, "--group-caption", "welcome", "x"]):
+        assert responses(env, capsys, "generate", *argv, "--confirm-upload")[0] == 0, argv
+        assert calls(env, "generate")[-1][0]["keep_captions"] is True, argv
+    assert calls(env, "generate")[-1][0]["group_captions"] == {"welcome": "x"}
+    for argv in (["--replace", PENDING_TAKE], ["--like", KEPT_TAKE], ["--replace-failed", DONE_JOB]):
+        assert responses(env, capsys, "generate", *argv, "--caption", "新しい声", "--confirm-upload")[0] == 0
+        body = calls(env, "generate")[-1][0]
+        assert "keep_captions" not in body and body["controls"]["caption"] == "新しい声", argv
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--phrase", GOOD_MORNING, "--group-caption", "welcome", "a", "--group-caption", "welcome", "b"], "twice"),
+    (["--phrase", GOOD_MORNING, "--line-caption", "welcome", "a"], "hex line id"),
+    (["--retry", INTERRUPTED_JOB, "--group-caption", "welcome", "a"], "--retry reuses"),
+    (["--retry", INTERRUPTED_JOB, "--line-caption", GOOD_MORNING, "a"], "--retry reuses"),
+    (["--phrase", GOOD_MORNING, "--group-caption", "welcome"], "takes two values"),
+])
+def test_caption_flag_errors_exit_2_without_generating(env, capsys, argv, message):
+    code, document, _ = responses(env, capsys, "generate", *argv, "--confirm-upload")
+    assert code == 2 and message in document["error"]
+    assert calls(env, "generate") == []
+
+
 def test_generate_reports_waiting_and_progress_on_stderr(env, capsys):
     env["wait_effects"] += [TimeoutError(), TimeoutError()]
     code, document, err = responses(env, capsys, "generate", "--group", "welcome", "--text", "おかえりなさい。")
@@ -830,7 +874,8 @@ def _guide_commands():
     return commands
 
 
-GUIDE_IDS = {"LINE_ID": GOOD_MORNING, "REFERENCE_ID": CALM, "REFERENCE_ID_2": BRIGHT,
+GUIDE_IDS = {"LINE_ID": GOOD_MORNING, "LINE_ID_2": f"{6:032x}", "LINE_ID_3": f"{7:032x}",
+             "LINE_ID_4": WARM_LIGHTS, "REFERENCE_ID": CALM, "REFERENCE_ID_2": BRIGHT, "REFERENCE_ID_3": OLD_REF,
              "TAKE_ID": PENDING_TAKE, "TAKE_ID_2": QUEUED_TAKE, "JOB_ID": DONE_JOB,
              "REQUEST_ID": "cd" * 16, "REVISION": str(STATE["revision"] - 1)}
 
@@ -883,8 +928,9 @@ class FakeDramaGenerator:
         self.root = root
         self.calls = []
 
-    def generate_batch(self, *, texts, references=(), settings=None, consent_to_upload=False):
-        self.calls.append({"texts": list(texts), "references": list(references), "settings": settings})
+    def generate_batch(self, *, texts, references=(), settings=None, consent_to_upload=False, captions=None):
+        self.calls.append({"texts": list(texts), "references": list(references), "settings": settings,
+                           "captions": None if captions is None else list(captions)})
         self.root.mkdir(parents=True, exist_ok=True)
         paths, items = [], []
         for index, _ in enumerate(texts):
@@ -955,3 +1001,51 @@ def test_round_trip_with_the_real_core(tmp_path, monkeypatch, capsys):
         assert_workspace(studio.snapshot(), snapshot=True)
     finally:
         studio.close()
+
+
+def test_round_trip_with_captions_per_group(tmp_path, monkeypatch, capsys):
+    """Lines from four groups, each group with its own caption, in one Space call."""
+    generator, checker = FakeDramaGenerator(tmp_path / "space"), PassingChecker()
+    monkeypatch.setattr(response_cli, "open_core",
+                        partial(response_cli.open_core, generator_factory=lambda: generator))
+    monkeypatch.setattr(response_cli, "load_checker", lambda device: checker)
+    monkeypatch.setattr(response_cli, "WAIT_POLL_SECONDS", 0.05)
+    workspace = tmp_path / "response-studio"
+
+    def run(*argv, json_output=True):
+        code, out, err = voice_io(capsys, "responses", *argv, "--response-workspace", workspace,
+                                  *(["--json"] if json_output else []))
+        return code, json.loads(out) if json_output else out, err
+
+    lines = {}
+    for group, text in (("lights_on", "はい、電気つけますね。"), ("good_night", "[優しく]おやすみなさい。"),
+                        ("welcome", "おかえりなさい。"), ("bye", "いってらっしゃい。")):
+        code, document, _ = run("lines", "add", "--group", group, "--text", text, "--create-workspace")
+        assert code == 0
+        lines[group] = document["phrases"][0]["id"]
+    captions = {"lights_on": "落ち着いた声", "good_night": "ささやくような声", "welcome": "明るい声", "bye": "軽やかな声"}
+    flags = [item for group, caption in captions.items() for item in ("--group-caption", group, caption)]
+    code, document, _ = run("generate", "--phrase", *lines.values(), *flags, "--seed", "100", "--takes", "1")
+    assert code == 0, document
+    job, takes = document["job"], document["takes"]
+    assert job["controls"]["captions"] == list(captions.values()) and job["controls"]["caption"] == ""
+    assert [t["settings"]["caption"] for t in takes] == list(captions.values())
+    assert [t["generation"]["seed"] for t in takes] == [100, 101, 102, 103]
+    assert len(generator.calls) == 1 and generator.calls[0]["captions"] == list(captions.values())
+
+    code, document, _ = run("status", "--job", job["id"])
+    assert [t["settings"]["caption"] for t in document["takes"]] == list(captions.values())
+    code, text, _ = run("status", "--job", job["id"], json_output=False)
+    assert "per line, 4 distinct" in text and "caption: ささやくような声" in text
+
+    # --replace with another control keeps each take's caption; --line-caption overrides one.
+    code, document, _ = run("generate", "--replace", takes[0]["id"], takes[1]["id"], "--temperature", "0.5",
+                            "--line-caption", lines["good_night"], "優しい声")
+    assert code == 0, document
+    assert [t["settings"]["caption"] for t in document["takes"]] == ["落ち着いた声", "優しい声"]
+    assert {t["settings"]["temperature"] for t in document["takes"]} == {0.5}
+    code, document, _ = run("generate", "--like", takes[2]["id"], "--takes", "2")
+    assert [t["settings"]["caption"] for t in document["takes"]] == ["明るい声", "明るい声"]
+    assert generator.calls[-1]["captions"] is None and generator.calls[-1]["settings"].caption == "明るい声"
+    code, document, _ = run("generate", "--like", takes[3]["id"], "--caption", "")
+    assert document["takes"][0]["settings"]["caption"] == ""

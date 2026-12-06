@@ -182,6 +182,38 @@ def test_http_references_lines_generate_review_publish(server):
     state(server)
 
 
+def test_http_generate_with_captions_per_group(server):
+    lines = {}
+    for group, text in (("welcome", "おかえりなさい。"), ("bye", "いってらっしゃい。")):
+        status, phrase, _ = request(server, "/api/responses/phrases", {"group": group, "text": text})
+        assert status == 200
+        lines[group] = phrase["phrase"]["id"]
+    payload = {"request_id": uuid4().hex, "consent_to_upload": True, "controls": controls(caption="既定"),
+               "phrase_ids": list(lines.values()), "group_captions": {"welcome": "明るい声"},
+               "line_captions": {lines["bye"]: ""}}
+    for change in ({"group_captions": {"morning": "x"}}, {"group_captions": {"welcome": "[x]"}},
+                   {"line_captions": {"bad": "x"}}, {"keep_captions": True}):
+        assert request(server, "/api/responses/generate", {**payload, **change,
+                                                           "request_id": uuid4().hex})[0] == 400, change
+    status, generated, _ = request(server, "/api/responses/generate", payload)
+    assert status == 202 and generated["job"]["controls"]["captions"] == ["明るい声", ""]
+    job = server.response_workspace().wait(generated["job"]["id"], timeout=20)
+    assert job["status"] == "completed"
+    current = state(server)
+    takes = [c for c in current["candidates"] if c["job_id"] == job["id"]]
+    assert [t["settings"]["caption"] for t in takes] == ["明るい声", ""]
+    stored = next(j for j in current["jobs"] if j["id"] == job["id"])
+    assert stored["controls"]["caption"] == "既定" and stored["controls"]["captions"] == ["明るい声", ""]
+    # Studio's buttons send no controls: each take keeps its caption.
+    status, retried, _ = request(server, "/api/responses/generate", {
+        "request_id": uuid4().hex, "consent_to_upload": True, "candidate_ids": [t["id"] for t in takes]})
+    assert status == 202 and retried["job"]["controls"]["captions"] == ["明るい声", ""]
+    server.response_workspace().wait(retried["job"]["id"], timeout=20)
+    assert "controls.captions" in (Path(studio_server.__file__).parent / "studio" / "responses.js").read_text(
+        encoding="utf-8")
+    state(server)
+
+
 @pytest.mark.parametrize("container_format,codec", [("wav", "pcm_f32le"), ("mp3", "libmp3lame"), ("mp4", "aac")])
 def test_upload_converts_before_preview_and_failed_upload_changes_nothing(server, container_format, codec):
     output = BytesIO()

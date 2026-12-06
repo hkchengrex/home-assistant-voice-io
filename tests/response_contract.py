@@ -126,8 +126,8 @@ CONTROL_KEYS = {"reference_ids", "caption", "temperature", "top_p", "top_k", "ma
 JOB_CONTROL_KEYS = (CONTROL_KEYS - {"takes", "reference_ids"}) | {"references"}
 
 
-def _controls(obj: Any, path: str, keys: set[str]) -> None:
-    _keys(obj, path, keys)
+def _controls(obj: Any, path: str, keys: set[str], optional: frozenset[str] = frozenset()) -> None:
+    _keys(obj, path, keys, optional)
     _type(obj["caption"], str, f"{path}.caption")
     for key in ("temperature", "top_p"):
         _type(obj[key], NUMBER, f"{path}.{key}")
@@ -206,7 +206,15 @@ def _job(obj: Any, path: str) -> None:
     if (obj["status"] in ("queued", "running")) != (obj["owner"] is not None):
         _fail(f"{path}.owner", "set exactly while the job is queued or running")
     if obj["backend"] == "drama":
-        _controls(obj["controls"], f"{path}.controls", JOB_CONTROL_KEYS)
+        # ``captions``: each entry's caption, present only when they differ.
+        _controls(obj["controls"], f"{path}.controls", JOB_CONTROL_KEYS, frozenset({"captions"}))
+        captions = obj["controls"].get("captions")
+        if captions is not None:
+            _type(captions, list, f"{path}.controls.captions")
+            if len(captions) != len(obj["entries"]) or not all(isinstance(c, str) for c in captions):
+                _fail(f"{path}.controls.captions", "expected one caption per entry")
+            if len(set(captions)) < 2:
+                _fail(f"{path}.controls.captions", "present although every entry has the same caption")
     if not 0 <= obj["completed"] <= obj["total"] == len(obj["entries"]):
         _fail(f"{path}.completed", "inconsistent with total and entries")
     for index, entry in enumerate(obj["entries"]):

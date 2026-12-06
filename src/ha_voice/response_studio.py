@@ -46,6 +46,7 @@ from .drama_generation import (
     HuggingFaceDramaGenerator,
     _INLINE_TAG,
     _check_brackets,
+    _check_caption,
     known_tags,
     max_lines_per_call,
     unknown_tags,
@@ -210,6 +211,37 @@ class _Chunk:
     controls: dict[str, Any]
     settings: DramaSettings
     references: list[DramaReference]
+    captions: list[str]  # each entry's exact caption
+
+    @property
+    def own_captions(self) -> list[str] | None:
+        """Per-line captions for the Space, or None when the lines share ``settings.caption``."""
+        return None if len(set(self.captions)) == 1 else list(self.captions)
+
+
+def job_captions(job: dict[str, Any]) -> list[str]:
+    """The exact caption of each entry of a Drama job.
+
+    ``controls.captions`` (one per entry) is present only when the entries' captions
+    differ; otherwise every entry used ``controls.caption``.
+    """
+    controls = job["controls"]
+    captions = controls.get("captions")
+    if captions is None:
+        return [controls["caption"]] * len(job["entries"])
+    return list(captions)
+
+
+def _with_captions(controls: dict[str, Any], captions: list[str], default: str) -> dict[str, Any]:
+    """Job controls recording each entry's caption: one shared ``caption``, or
+    ``captions`` (one per entry) beside the default ``caption`` when they differ."""
+    controls = {key: value for key, value in controls.items() if key != "captions"}
+    if len(set(captions)) <= 1:
+        controls["caption"] = captions[0] if captions else default
+    else:
+        controls["caption"] = default
+        controls["captions"] = list(captions)
+    return controls
 
 
 class ResponseStudio:
@@ -788,6 +820,31 @@ class ResponseStudio:
             raise ValueError("OmniVoice takes have no Drama controls; give controls for the new takes")
         return {**deepcopy(settings), "seed": -1}
 
+    @staticmethod
+    def _take_caption(candidate: dict[str, Any], fallback: str) -> str:
+        """The caption a take was made with (``fallback`` for an OmniVoice take)."""
+        settings = candidate.get("settings")
+        if candidate.get("backend") == "drama" and isinstance(settings, dict) and isinstance(settings.get("caption"), str):
+            return settings["caption"]
+        return fallback
+
+    def _caption_map(self, raw: Any, kind: str) -> dict[str, str]:
+        """Validated ``group_captions`` (group name → caption) or ``line_captions`` (line id → caption)."""
+        if raw is None:
+            return {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{kind.capitalize()} captions must be an object")
+        result = {}
+        for key, caption in raw.items():
+            if kind == "group":
+                if key not in self.config.responses:
+                    raise ValueError(f"Unknown response group '{key}' in the group captions")
+            else:
+                _identifier(key)
+            _check_caption(caption, f"The caption for {kind} {key}")
+            result[key] = caption.strip()
+        return result
+
     def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Queue a Drama job and return it; this process runs it when its turn comes."""
         if not isinstance(payload, dict):
@@ -810,6 +867,15 @@ class ResponseStudio:
                 form = self._controls(payload["controls"])
             elif mode in ("phrase_ids", "texts"):
                 raise ValueError("Give the controls for this job")
+            group_captions = self._caption_map(payload.get("group_captions"), "group")
+            line_captions = self._caption_map(payload.get("line_captions"), "line")
+            keep = payload.get("keep_captions", False)
+            if not isinstance(keep, bool):
+                raise ValueError("keep_captions must be true or false")
+            if keep and mode not in ("candidate_ids", "replace_failed", "like_candidate_id"):
+                raise ValueError("keep_captions applies only to replacing takes or making more like a take")
+            if mode == "retry_job_id" and (group_captions or line_captions):
+                raise ValueError("A retry keeps the job's own captions; give no captions")
             retry = None
             if mode in ("phrase_ids", "texts"):
                 assert form is not None
@@ -832,16 +898,22 @@ class ResponseStudio:
                     entries.extend({"phrase_id": phrase["id"], "group": phrase["group"], "prefix": prefix,
                                     "text": phrase["text"], "replaces": None} for _ in range(form["takes"]))
                 controls = self._job_controls(form)
+                bases = [form["caption"]] * len(entries)
             elif mode == "candidate_ids":
                 candidates = [self._find("candidates", item_id) for item_id in self._ids(payload, "candidate_ids")]
                 entries = self._replacement_entries(candidates)
                 if form is not None:
                     controls = self._job_controls(form, seed=-1)
+                    bases = [self._take_caption(c, form["caption"]) if keep else form["caption"]
+                             for c in candidates]
                 else:
+                    # Each take keeps its own caption; everything else must agree.
                     sources = [self._source_controls(c["settings"]) for c in candidates]
-                    if any(source != sources[0] for source in sources):
+                    shared = [{k: v for k, v in source.items() if k != "caption"} for source in sources]
+                    if any(item != shared[0] for item in shared):
                         raise ValueError("These takes were made with different controls; give the controls to use")
                     controls = sources[0]
+                    bases = [source["caption"] for source in sources]
             elif mode == "replace_failed":
                 job = self._find("jobs", payload["replace_failed"])
                 pending = self._being_replaced()
@@ -853,17 +925,23 @@ class ResponseStudio:
                 entries = self._replacement_entries(failed)
                 if form is not None:
                     controls = self._job_controls(form, seed=-1)
+                    bases = [self._take_caption(c, form["caption"]) if keep else form["caption"]
+                             for c in failed]
                 elif job["backend"] == "drama":
                     controls = {**deepcopy(job["controls"]), "seed": -1}
+                    bases = [self._take_caption(c, controls["caption"]) for c in failed]
                 else:
                     raise ValueError("Give controls to replace takes of an OmniVoice job")
             elif mode == "like_candidate_id":
                 source = self._find("candidates", payload["like_candidate_id"])
                 takes = _integer(payload.get("takes", form["takes"] if form else 1), "Takes", 1, MAX_TAKES_PER_LINE)
                 controls = self._job_controls(form, seed=-1) if form else self._source_controls(source["settings"])
+                caption = (self._take_caption(source, controls["caption"]) if keep or not form
+                           else form["caption"])
                 entries = [{"phrase_id": source["phrase_id"], "group": source["group"],
                             "prefix": self._group(source["group"]), "text": source["text"], "replaces": None}
                            for _ in range(takes)]
+                bases = [caption] * takes
             else:
                 retry = self._find("jobs", payload["retry_job_id"])
                 if retry["backend"] != "drama":
@@ -877,20 +955,40 @@ class ResponseStudio:
                 for entry in entries:
                     self._group(entry["group"])
                 controls = deepcopy(retry["controls"])
+                bases = job_captions(retry)[retry["completed"]:]
                 if controls["seed"] != -1:
                     # Keep each remaining line's seed: entry i of the old job had seed + i.
                     controls["seed"] = (controls["seed"] + retry["completed"]) % (MAX_SEED + 1)
             if not 1 <= len(entries) <= MAX_TAKES_PER_JOB:
                 raise ValueError(f"Generate 1–{MAX_TAKES_PER_JOB} takes per job")
+            groups = {entry["group"] for entry in entries}
+            lines = {entry["phrase_id"] for entry in entries}
+            for name in group_captions:
+                if name not in groups:
+                    raise ValueError(f"The group caption for '{name}' matches no line of this job")
+            for item_id in line_captions:
+                if item_id not in lines:
+                    raise ValueError(f"The line caption for {item_id} matches no line of this job")
+            # The most specific caption wins: the line's, its group's, then the base.
+            captions = [line_captions.get(entry["phrase_id"], group_captions.get(entry["group"], base))
+                        for entry, base in zip(entries, bases)]
+            # The default caption (for lines without their own): the form's, else the source job's.
+            if form is not None and mode != "retry_job_id":
+                default = form["caption"]
+            elif mode in ("retry_job_id", "replace_failed", "like_candidate_id"):
+                default = controls["caption"]
+            else:
+                default = ""
+            controls = _with_captions(controls, captions, default)
             if controls["references"] and payload.get("consent_to_upload") is not True:
                 raise ValueError("Confirm permission to send the references and text to Hugging Face")
             if sum(j["status"] == "queued" for j in self.data["jobs"]) >= MAX_QUEUED_JOBS:
                 raise ValueError(f"{MAX_QUEUED_JOBS} jobs are already waiting; wait for one to finish")
             reference_seconds = sum(self._find("references", r["id"])["seconds"] for r in controls["references"])
             transcripts = [r["transcript"] for r in controls["references"]]
-            for text in {entry["text"] for entry in entries}:
+            for text, caption in {(entry["text"], caption) for entry, caption in zip(entries, captions)}:
                 max_lines_per_call([text], controls["max_frames"], transcripts, reference_seconds,
-                                   caption=controls["caption"])
+                                   caption=caption)
             if form is not None and payload.get("save_controls") is True:
                 self.data["controls"] = form
             job = {"id": _token(), "request_id": request_id, "backend": "drama", "origin": self.kind,
@@ -959,17 +1057,21 @@ class ResponseStudio:
                 break
             texts.append(entry["text"])
             characters += len(entry["text"])
+        captions = job_captions(job)[start:start + len(texts)]
         count = max_lines_per_call(texts, controls["max_frames"], transcripts, reference_seconds,
-                                   caption=controls["caption"])
+                                   captions=captions)
+        captions = captions[:count]
         seed = controls["seed"]
         settings = DramaSettings(
-            caption=controls["caption"], temperature=controls["temperature"], top_p=controls["top_p"],
+            caption=captions[0] if len(set(captions)) == 1 else controls["caption"],
+            temperature=controls["temperature"], top_p=controls["top_p"],
             top_k=controls["top_k"], max_frames=controls["max_frames"],
             seed=-1 if seed == -1 else (seed + start) % (MAX_SEED + 1),
         )
         references = [DramaReference(self.directory / "references" / f"{_identifier(r['id'])}.wav", r["transcript"])
                       for r in controls["references"]]
-        return _Chunk(start, deepcopy(job["entries"][start:start + count]), controls, settings, references)
+        return _Chunk(start, deepcopy(job["entries"][start:start + count]), controls, settings, references,
+                      captions)
 
     def _store_audio(self, chunk: _Chunk, batch: Any, space: str) -> tuple[list[dict[str, Any]], list[Path]]:
         """Outside the lock: keep each raw WAV and make its playback copy."""
@@ -984,7 +1086,8 @@ class ResponseStudio:
         candidates: list[dict[str, Any]] = []
         created: list[Path] = []
         try:
-            for entry, source, item in zip(chunk.entries, paths, items):
+            shared = {key: value for key, value in chunk.controls.items() if key != "captions"}
+            for entry, source, item, caption in zip(chunk.entries, paths, items, chunk.captions):
                 if (not isinstance(item, dict) or item.get("finish_reason") not in ("eos", "length")
                         or any(isinstance(item.get(k), bool) or not isinstance(item.get(k), int)
                                for k in ("seed", "frames"))
@@ -1006,7 +1109,7 @@ class ResponseStudio:
                 candidates.append({
                     "id": candidate_id, "job_id": None, "phrase_id": entry["phrase_id"],
                     "group": entry["group"], "prefix": entry["prefix"], "text": entry["text"],
-                    "backend": "drama", "settings": deepcopy(chunk.controls),
+                    "backend": "drama", "settings": {**deepcopy(shared), "caption": caption},
                     "generation": {"seed": item["seed"], "finish_reason": item["finish_reason"],
                                    "frames": item["frames"], "audio_seconds": float(item["audio_seconds"]),
                                    "space": space},
@@ -1040,9 +1143,11 @@ class ResponseStudio:
                     return
                 if generator is None:
                     generator = self.generator_factory()
+                own = chunk.own_captions
                 batch = generator.generate_batch(
                     texts=[entry["text"] for entry in chunk.entries], references=chunk.references,
                     settings=chunk.settings, consent_to_upload=True,
+                    **({"captions": own} if own is not None else {}),
                 )
                 space = getattr(generator, "space_id", DEFAULT_DRAMA_SPACE_ID)
                 candidates, created = self._store_audio(chunk, batch, space)

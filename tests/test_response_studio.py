@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import random
+import shutil
 import sys
 import threading
 import time
@@ -59,9 +60,9 @@ class FakeGenerator:
             with open(self.log, "a", encoding="utf-8") as output:
                 output.write(f"{event} {time.time()!r} {count}\n")
 
-    def generate_batch(self, *, texts, references=(), settings=None, consent_to_upload=False):
+    def generate_batch(self, *, texts, references=(), settings=None, consent_to_upload=False, captions=None):
         self.calls.append({"texts": list(texts), "references": list(references), "settings": settings,
-                           "consent": consent_to_upload})
+                           "consent": consent_to_upload, "captions": None if captions is None else list(captions)})
         self._log("start", len(texts))
         if self.started is not None:
             self.started.set()
@@ -469,6 +470,192 @@ def test_replace_failed_takes_is_explicit(workspace):
     given = studio.generate(request(studio, replace_failed=replacement["id"], controls=controls(caption="別の声")))
     assert given["controls"]["caption"] == "別の声" and given["controls"]["seed"] == -1
     studio.wait(given["id"], timeout=20)
+
+
+# ---------------------------------------------------------- per-line captions
+
+CAPTIONED = {"welcome": "明るい声", "good_night": "ささやくような声", "lights_on": "落ち着いた声"}
+
+
+def four_groups(studio):
+    """One line in each of four groups: welcome, good_night, lights_on, bye."""
+    return {group: add_lines(studio, [text], group)[0] for group, text in (
+        ("welcome", "おかえりなさい。"), ("good_night", "[優しく]おやすみなさい。"),
+        ("lights_on", "はい、電気つけますね。"), ("bye", "いってらっしゃい。"))}
+
+
+def captions_of(studio, job):
+    return [take(studio, t["id"])["settings"]["caption"] for t in takes_of(studio, job["id"])]
+
+
+def test_group_and_line_captions_are_decoded_together(workspace):
+    studio, generator, _ = workspace
+    lines = four_groups(studio)
+    refs = [add_reference(studio)["id"] for _ in range(3)]
+    job = run(studio, request(studio, phrase_ids=list(lines.values()),
+                              controls=controls(reference_ids=refs, caption="普通の声", seed=100),
+                              group_captions=CAPTIONED,
+                              line_captions={lines["lights_on"]: " 低い声 "}))
+    expected = ["明るい声", "ささやくような声", "低い声", "普通の声"]
+    assert len(generator.calls) == 1
+    call = generator.calls[0]
+    assert call["captions"] == expected and call["settings"].caption == "普通の声"
+    assert call["settings"].seed == 100 and len(call["references"]) == 3
+    assert job["controls"]["caption"] == "普通の声" and job["controls"]["captions"] == expected
+    assert captions_of(studio, job) == expected
+    for item in takes_of(studio, job["id"]):
+        assert "captions" not in item["settings"]
+        assert {k: v for k, v in item["settings"].items() if k != "caption"} == {
+            k: v for k, v in job["controls"].items() if k not in ("caption", "captions")}
+    assert [t["generation"]["seed"] for t in takes_of(studio, job["id"])] == [100, 101, 102, 103]
+
+
+def test_one_shared_caption_keeps_the_single_caption_call_and_shape(workspace):
+    studio, generator, _ = workspace
+    lines = four_groups(studio)
+    job = run(studio, request(studio, phrase_ids=[lines["welcome"], lines["bye"]],
+                              controls=controls(caption="普通の声"), group_captions={"welcome": "普通の声"}))
+    assert generator.calls[0]["captions"] is None and generator.calls[0]["settings"].caption == "普通の声"
+    assert "captions" not in job["controls"] and job["controls"]["caption"] == "普通の声"
+    job = run(studio, request(studio, phrase_ids=[lines["welcome"]], controls=controls(caption="普通の声"),
+                              group_captions={"welcome": ""}))
+    assert generator.calls[1]["captions"] is None and generator.calls[1]["settings"].caption == ""
+    assert job["controls"]["caption"] == "" and captions_of(studio, job) == [""]
+
+
+def test_captions_follow_each_line_into_chunks_and_retry(workspace):
+    studio, generator, _ = workspace
+    generator.fail_call = 2
+    lines = four_groups(studio)
+    phrases = [lines["welcome"], lines["good_night"], lines["bye"]]
+    first = run(studio, request(studio, phrase_ids=phrases, controls=controls(seed=50, takes=8),
+                                group_captions={"welcome": "明るい声", "good_night": "ささやくような声"}))
+    per_entry = ["明るい声"] * 8 + ["ささやくような声"] * 8 + [""] * 8
+    assert first["status"] == "failed" and first["controls"]["captions"] == per_entry
+    assert generator.calls[0]["captions"] == per_entry[:16]
+    assert generator.calls[1]["captions"] is None and generator.calls[1]["settings"].caption == ""
+    retry = run(studio, request(studio, retry_job_id=first["id"]))
+    assert retry["status"] == "completed" and "captions" not in retry["controls"]
+    assert retry["controls"]["caption"] == "" and captions_of(studio, retry) == [""] * 8
+    assert [t["generation"]["seed"] for t in takes_of(studio, retry["id"])] == list(range(66, 74))
+    with pytest.raises(ValueError, match="own captions"):
+        studio.generate(request(studio, retry_job_id=retry["id"], group_captions={"bye": "x"}))
+
+
+def test_retry_keeps_mixed_captions_of_the_remaining_lines(workspace):
+    studio, generator, _ = workspace
+    generator.fail_call = 1
+    lines = four_groups(studio)
+    first = run(studio, request(studio, phrase_ids=list(lines.values()), controls=controls(caption="既定"),
+                                group_captions=CAPTIONED))
+    assert first["status"] == "failed" and first["completed"] == 0
+    generator.fail_call = None
+    retry = run(studio, request(studio, retry_job_id=first["id"]))
+    expected = ["明るい声", "ささやくような声", "落ち着いた声", "既定"]
+    assert retry["controls"]["captions"] == expected and retry["controls"]["caption"] == "既定"
+    assert generator.calls[-1]["captions"] == expected and captions_of(studio, retry) == expected
+
+
+def test_replacing_and_varying_takes_keeps_each_lines_caption(workspace):
+    studio, generator, checker = workspace
+    lines = four_groups(studio)
+    checker.fail = {"おかえりなさい。", "いってらっしゃい。"}
+    job = run(studio, request(studio, phrase_ids=list(lines.values()), controls=controls(caption="既定", seed=4),
+                              group_captions=CAPTIONED))
+    welcome, good_night, lights_on, bye = takes_of(studio, job["id"])
+
+    # Replace failed takes with the job's controls: each keeps its own caption.
+    failed = run(studio, request(studio, replace_failed=job["id"]))
+    assert failed["controls"]["captions"] == ["明るい声", "既定"] and failed["controls"]["caption"] == "既定"
+    assert generator.calls[-1]["captions"] == ["明るい声", "既定"]
+    assert {k: v for k, v in failed["controls"].items() if k != "captions"} == {
+        **{k: v for k, v in job["controls"].items() if k != "captions"}, "seed": -1}
+
+    # Takes that differ only in caption can be replaced together without controls.
+    both = run(studio, request(studio, candidate_ids=[good_night["id"], lights_on["id"]]))
+    assert both["controls"]["captions"] == ["ささやくような声", "落ち着いた声"]
+    assert captions_of(studio, both) == ["ささやくような声", "落ち着いた声"]
+
+    # With controls: the form's caption, unless keep_captions; group and line captions win.
+    given = studio.generate(request(studio, candidate_ids=[t["id"] for t in takes_of(studio, both["id"])],
+                                    controls=controls(caption="新しい声", top_k=50)))
+    assert given["controls"]["caption"] == "新しい声" and "captions" not in given["controls"]
+    studio.wait(given["id"], timeout=20)
+    kept = run(studio, request(studio, candidate_ids=[t["id"] for t in takes_of(studio, given["id"])],
+                               controls=controls(top_k=40), keep_captions=True,
+                               line_captions={lines["lights_on"]: "低い声"}))
+    assert kept["controls"]["captions"] == ["新しい声", "低い声"] and kept["controls"]["top_k"] == 40
+
+    # More like a take: its caption, with or without controls.
+    like = run(studio, request(studio, like_candidate_id=good_night["id"], takes=2))
+    assert like["controls"]["caption"] == "ささやくような声" and "captions" not in like["controls"]
+    like = run(studio, request(studio, like_candidate_id=good_night["id"], controls=controls(temperature=.8),
+                               keep_captions=True))
+    assert like["controls"]["caption"] == "ささやくような声" and like["controls"]["temperature"] == .8
+    like = run(studio, request(studio, like_candidate_id=good_night["id"], controls=controls(temperature=.8)))
+    assert like["controls"]["caption"] == ""
+    like = run(studio, request(studio, like_candidate_id=welcome["id"], group_captions={"welcome": "元気な声"}))
+    assert like["controls"]["caption"] == "元気な声"
+    assert bye["settings"]["caption"] == "既定"
+
+
+def test_differing_controls_besides_caption_still_need_controls(workspace):
+    studio, _, _ = workspace
+    lines = four_groups(studio)
+    first = run(studio, request(studio, phrase_ids=[lines["welcome"]], controls=controls(top_k=10)))
+    second = run(studio, request(studio, phrase_ids=[lines["bye"]], controls=controls(top_k=20)))
+    with pytest.raises(ValueError, match="different controls"):
+        studio.generate(request(studio, candidate_ids=[takes_of(studio, first["id"])[0]["id"],
+                                                       takes_of(studio, second["id"])[0]["id"]]))
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"group_captions": {"no_such_group": "x"}}, "Unknown response group"),
+    ({"group_captions": {"morning": "x"}}, "matches no line"),
+    ({"line_captions": {"f" * 32: "x"}}, "matches no line"),
+    ({"line_captions": {"not-an-id": "x"}}, "Invalid item identifier"),
+    ({"group_captions": {"lights_on": "[優しく]"}}, "square brackets"),
+    ({"group_captions": {"lights_on": "あ" * 301}}, "300 characters"),
+    ({"group_captions": {"lights_on": 3}}, "must be text"),
+    ({"group_captions": ["lights_on"]}, "must be an object"),
+    ({"keep_captions": True}, "keep_captions applies only"),
+    ({"keep_captions": "yes"}, "true or false"),
+])
+def test_invalid_captions_never_call_remote(workspace, change, message):
+    studio, generator, _ = workspace
+    with pytest.raises(ValueError, match=message):
+        studio.generate(request(studio, **change))
+    assert generator.calls == [] and studio.snapshot()["jobs"] == []
+
+
+def test_v2_jobs_without_captions_load_retry_and_replace_unchanged(tmp_path):
+    directory = tmp_path / "response-studio"
+    directory.mkdir()
+    fixture = Path(__file__).parent / "fixtures" / "response_pipeline" / "workspace_v2.json"
+    shutil.copyfile(fixture, directory / "workspace.json")
+    (directory / "references").mkdir()
+    for number in (1, 2, 3):
+        (directory / "references" / f"{number:032x}.wav").write_bytes(reference_wav())
+    before = json.loads(fixture.read_text(encoding="utf-8"))
+    generator = FakeGenerator(tmp_path)
+    studio = make_studio(tmp_path, generator)
+    try:
+        jobs = {job["id"]: job for job in studio.snapshot()["jobs"]}
+        for job in before["jobs"]:
+            assert "captions" not in jobs[job["id"]]["controls"]
+            if job["status"] not in ("queued", "running"):  # those are reaped as interrupted
+                assert jobs[job["id"]] == job
+        failed_job = f"{0x33:032x}"
+        retry = run(studio, request(studio, retry_job_id=failed_job), checks=False)
+        assert retry["status"] == "completed" and "captions" not in retry["controls"]
+        assert retry["controls"]["caption"] == "落ち着いた優しい女性の声"
+        assert generator.calls[-1]["captions"] is None
+        replaced = run(studio, request(studio, replace_failed=failed_job), checks=False)
+        assert replaced["controls"] == {**jobs[failed_job]["controls"], "seed": -1}
+        assert captions_of(studio, replaced) == ["落ち着いた優しい女性の声"]
+        assert_contract(studio)
+    finally:
+        studio.close()
 
 
 def test_failure_keeps_completed_chunks_and_retry_does_only_the_rest(workspace):
