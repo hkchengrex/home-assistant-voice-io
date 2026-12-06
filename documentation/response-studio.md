@@ -89,7 +89,10 @@ holds 1–32 lines and at most 64 takes. Studio sends it to the Space in calls o
 16 lines, as many as fit the Space's GPU time budget: long references and a high max
 frames mean fewer lines per call. Each take is saved twice: the Space's WAV exactly as
 received (44.1 kHz, for the checker) and a playback copy whose leading silence is
-trimmed and whose level is normalized. A near-silent take that cannot be normalized is
+trimmed, whose silent pauses inside the line (below −70 dBFS, so a word's decay stays)
+are shortened to 0.4 s, and whose level is normalized. The ending is never cut. A
+**long pause** in a take's check refers to the raw take, so the playback copy may no
+longer have it. A near-silent take that cannot be normalized is
 kept as it is and marked unprocessed; its check calls it silent.
 
 One job runs at a time per workspace, because the Space runs one call at a time and

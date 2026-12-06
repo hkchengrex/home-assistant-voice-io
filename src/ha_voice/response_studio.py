@@ -71,6 +71,8 @@ MAX_PHRASES = 1000
 MAX_REFERENCES = 200
 MAX_REFERENCES_PER_JOB = 3
 FRAME_SECONDS = 2048 / 44100
+# Playback copies shorten silences inside a line to this; the raw take keeps them.
+MAX_PAUSE_SECONDS = 0.4
 CHECK_INSTALL_HINT = "Install the 'check' extra to check takes: python -m pip install -e \".[check]\""
 DEFAULT_CONTROLS = {
     "reference_ids": [], "caption": "", "temperature": 1.0, "top_p": 0.9, "top_k": 30,
@@ -1101,7 +1103,8 @@ class ResponseStudio:
                 shutil.copyfile(source, raw)
                 raw_seconds = _wav_seconds(raw)
                 try:
-                    seconds, processed = process_wav(raw, playback).output_seconds, True
+                    seconds, processed = process_wav(
+                        raw, playback, max_pause_seconds=MAX_PAUSE_SECONDS).output_seconds, True
                 except ValueError:
                     # Near-silent: play the raw take; the checker will call it silent.
                     shutil.copyfile(raw, playback)

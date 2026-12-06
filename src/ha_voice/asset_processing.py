@@ -22,6 +22,7 @@ class ProcessingResult:
     gain_db: float
     speech_rms_dbfs: float
     output_peak_dbfs: float
+    pause_cut_seconds: float = 0.0
 
 
 def _dbfs(value: float) -> float:
@@ -37,8 +38,16 @@ def trim_and_normalize(
     peak_dbfs: float = -1.0,
     frame_ms: int = 10,
     padding_ms: int = 0,
+    max_pause_seconds: float | None = None,
+    pause_dbfs: float = -70.0,
 ) -> ProcessingResult:
-    """Trim only leading silence and normalize gated speech RMS."""
+    """Trim only leading silence and normalize gated speech RMS.
+
+    With ``max_pause_seconds``, each silence inside the line (frames below
+    ``pause_dbfs``, far quieter than the trim threshold so a word's decay stays)
+    that is longer than that is shortened to it by removing its middle. The
+    ending is never touched.
+    """
     if sample_rate <= 0:
         raise ValueError("sample_rate must be positive")
     source = np.asarray(samples, dtype=np.float32)
@@ -73,6 +82,11 @@ def trim_and_normalize(
     # quietly, and an energy gate cannot safely distinguish that from silence.
     output_end = source.shape[0]
     trimmed = source[output_start:output_end].copy()
+    pause_cut = 0
+    if max_pause_seconds is not None:
+        trimmed, pause_cut = _shorten_pauses(
+            trimmed, frame_length, keep=round(sample_rate * max_pause_seconds), floor=10.0 ** (pause_dbfs / 20.0),
+        )
 
     active_samples = frames[active]
     speech_rms = float(np.sqrt(np.mean(active_samples * active_samples) + 1e-12))
@@ -97,10 +111,38 @@ def trim_and_normalize(
         gain_db=_dbfs(gain),
         speech_rms_dbfs=_dbfs(speech_rms * gain),
         output_peak_dbfs=_dbfs(output_peak),
+        pause_cut_seconds=pause_cut / sample_rate,
     )
 
 
-def process_wav(path: Path, output_path: Path | None = None) -> ProcessingResult:
+def _shorten_pauses(
+    samples: np.ndarray, frame_length: int, *, keep: int, floor: float
+) -> tuple[np.ndarray, int]:
+    """Shorten runs of quiet frames between louder ones to ``keep`` samples.
+
+    ``samples`` is [frames, channels]. Half of ``keep`` stays on each side of a
+    cut, so the cut lies inside the silence. Returns the samples and how many
+    were removed.
+    """
+    count = samples.shape[0] // frame_length
+    frames = samples[: count * frame_length].reshape(count, frame_length, -1)
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=(1, 2)) + 1e-12)
+    loud = np.flatnonzero(frame_rms >= floor)
+    if loud.size < 2:
+        return samples, 0
+    mask = np.ones(samples.shape[0], dtype=bool)
+    # Gaps between consecutive loud frames: internal pauses only.
+    for before, after in zip(loud[:-1], loud[1:]):
+        start, end = (before + 1) * frame_length, after * frame_length
+        if end - start > keep:
+            mask[start + keep // 2 : end - (keep - keep // 2)] = False
+    removed = int(samples.shape[0] - np.count_nonzero(mask))
+    return (samples[mask], removed) if removed else (samples, 0)
+
+
+def process_wav(
+    path: Path, output_path: Path | None = None, *, max_pause_seconds: float | None = None
+) -> ProcessingResult:
     """Process a PCM16 WAV while preserving sample rate, channels, and its ending."""
     with wave.open(str(path), "rb") as wav_file:
         channels = wav_file.getnchannels()
@@ -114,7 +156,7 @@ def process_wav(path: Path, output_path: Path | None = None) -> ProcessingResult
     samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     if channels > 1:
         samples = samples.reshape(-1, channels)
-    result = trim_and_normalize(samples, sample_rate)
+    result = trim_and_normalize(samples, sample_rate, max_pause_seconds=max_pause_seconds)
     output = result.samples
     if output.ndim == 1:
         output = output[:, np.newaxis]

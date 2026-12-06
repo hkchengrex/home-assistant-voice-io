@@ -41,6 +41,28 @@ def test_trim_and_normalize_respects_peak_ceiling() -> None:
     assert result.gain_db < 0.0
 
 
+def test_trim_and_normalize_shortens_long_internal_pauses_only() -> None:
+    sample_rate = 16000
+    time = np.arange(sample_rate // 4, dtype=np.float32) / sample_rate
+    word = 0.05 * np.sin(2 * np.pi * 200 * time)
+    decay = word[: sample_rate // 10] * np.linspace(0.5, 0.0, sample_rate // 10)
+    short_pause = np.zeros(round(sample_rate * 0.3), dtype=np.float32)
+    long_pause = np.zeros(round(sample_rate * 1.5), dtype=np.float32)
+    quiet_end = np.zeros(sample_rate, dtype=np.float32)
+    samples = np.concatenate((word, short_pause, word, decay, long_pause, word, quiet_end))
+
+    kept = trim_and_normalize(samples, sample_rate)
+    capped = trim_and_normalize(samples, sample_rate, max_pause_seconds=0.4)
+
+    assert kept.pause_cut_seconds == 0.0
+    assert kept.output_seconds == samples.shape[0] / sample_rate
+    # Only the 1.5 s pause (its silent part, after the faint decay) shrinks to 0.4 s;
+    # the 0.3 s pause and the silent ending stay.
+    assert 1.09 <= capped.pause_cut_seconds <= 1.12
+    assert np.isclose(capped.output_seconds, kept.output_seconds - capped.pause_cut_seconds)
+    assert np.array_equal(capped.samples[-sample_rate:], kept.samples[-sample_rate:])
+
+
 def test_publish_asset_library_keeps_sources_and_replaces_flat_group(tmp_path) -> None:
     sample_rate = 24000
     source_dir = tmp_path / "bye"
