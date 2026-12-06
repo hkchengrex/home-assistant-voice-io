@@ -11,9 +11,11 @@ The checker packages (faster-whisper, fugashi, unidic-lite) form the optional
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import importlib.util
+import itertools
 import math
 import os
 from pathlib import Path
@@ -28,7 +30,7 @@ import numpy as np
 
 from .drama_generation import _INLINE_TAG, inline_tags, known_tags
 
-CHECKER_VERSION = "2"
+CHECKER_VERSION = "3"
 
 STATUSES = ("pass", "warn", "fail")
 SEVERITIES = ("info", "warn", "fail")
@@ -75,6 +77,8 @@ CLIP_RATIO = 0.001
 INTERNAL_GAP_SECONDS = 1.2
 TRAILING_SILENCE_SECONDS = 1.0
 DBFS_FLOOR = -120.0
+LATIN_WORD_DIFFERENT_RATIO = 0.5
+READING_CHOICES = 64
 
 # Whole tokens (or runs of tokens), by hiragana reading of a kana-only surface,
 # that are nonverbal even when the dictionary does not tag them as interjections.
@@ -697,6 +701,172 @@ def _hiragana(text: str) -> str:
     )
 
 
+# ---------------------------------------------------------------- Latin words
+#
+# A line may write an English word in Latin letters (Ready., Lights on.) for the
+# model to say with a Japanese accent; Whisper then writes katakana (レディ) or, now
+# and then, Latin. UniDic has no reading for Latin words, so each one gets a
+# katakana reading here, on both sides. Lexicon entries list the spellings Whisper
+# writes for the word, first the usual one; the comparison uses the one that matches
+# best. ー and っ are elastic, so long-vowel and small-tsu variants need no entry.
+
+_LATIN_LEXICON = {
+    "a": "ア|エー", "about": "アバウト", "again": "アゲイン|アゲン", "alarm": "アラーム",
+    "all": "オール", "alright": "オーライ|オールライト", "and": "アンド|エンド",
+    "back": "バック", "bad": "バッド", "bed": "ベッド", "bye": "バイ", "cancel": "キャンセル",
+    "check": "チェック", "close": "クローズ", "cool": "クール", "day": "デイ|デー",
+    "dinner": "ディナー", "done": "ダン", "door": "ドア", "down": "ダウン",
+    "evening": "イブニング|イヴニング", "fine": "ファイン", "for": "フォー|フォア",
+    "go": "ゴー", "good": "グッド|グッ", "goodbye": "グッバイ|グッドバイ",
+    "goodnight": "グッナイ|グッドナイト", "great": "グレート|グレイト", "happy": "ハッピー",
+    "hello": "ハロー|ヘロー", "hey": "ヘイ|ヘー", "hi": "ハイ", "home": "ホーム",
+    "how": "ハウ", "i": "アイ", "in": "イン", "is": "イズ", "it": "イット",
+    "kitchen": "キッチン", "later": "レイター|レーター", "light": "ライト",
+    "lights": "ライツ|ライト", "listening": "リスニング", "living": "リビング|リヴィング",
+    "lunch": "ランチ", "me": "ミー", "morning": "モーニング", "music": "ミュージック",
+    "my": "マイ", "nice": "ナイス", "night": "ナイト|ナイ", "no": "ノー", "now": "ナウ",
+    "of": "オブ|オヴ", "off": "オフ", "ok": "オーケー|オッケー|オーケイ",
+    "okay": "オーケー|オッケー|オーケイ", "on": "オン", "open": "オープン",
+    "please": "プリーズ", "play": "プレイ|プレー", "ready": "レディ", "room": "ルーム",
+    "see": "シー", "set": "セット", "sleep": "スリープ", "sorry": "ソーリー|ソリー",
+    "start": "スタート", "stop": "ストップ", "sure": "シュア", "thank": "サンク|サン|セン",
+    "thanks": "サンクス|センクス", "the": "ザ|ジ|ダ", "time": "タイム", "timer": "タイマー",
+    "to": "トゥー|ツー|トゥ", "today": "トゥデイ|トゥデー", "tomorrow": "トゥモロー",
+    "up": "アップ", "wake": "ウェイク|ウェーク", "welcome": "ウェルカム|ウエルカム",
+    "what": "ワット|ホワット", "yes": "イエス|イェス", "you": "ユー|キュー", "your": "ユア",
+}
+_LETTER_NAMES = {
+    "a": "エー", "b": "ビー", "c": "シー", "d": "ディー", "e": "イー", "f": "エフ", "g": "ジー",
+    "h": "エイチ", "i": "アイ", "j": "ジェー", "k": "ケー", "l": "エル", "m": "エム", "n": "エヌ",
+    "o": "オー", "p": "ピー", "q": "キュー", "r": "アール", "s": "エス", "t": "ティー",
+    "u": "ユー", "v": "ブイ", "w": "ダブリュー", "x": "エックス", "y": "ワイ", "z": "ゼット",
+}
+_LATIN_WORD = re.compile(r"[A-Za-z]+")
+
+# Spelling rules for words outside the lexicon: a rough English-to-katakana
+# reading that gets the number of sounds about right, so that a word Whisper heard
+# shows as substituted sounds rather than a missing or extra run.
+_LATIN_ROWS = {
+    "": "ア イ ウ エ オ", "k": "カ キ ク ケ コ", "g": "ガ ギ グ ゲ ゴ", "s": "サ シ ス セ ソ",
+    "z": "ザ ジ ズ ゼ ゾ", "t": "タ ティ トゥ テ ト", "d": "ダ ディ ドゥ デ ド",
+    "n": "ナ ニ ヌ ネ ノ", "h": "ハ ヒ フ ヘ ホ", "b": "バ ビ ブ ベ ボ", "p": "パ ピ プ ペ ポ",
+    "m": "マ ミ ム メ モ", "y": "ヤ イ ユ イェ ヨ", "r": "ラ リ ル レ ロ", "l": "ラ リ ル レ ロ",
+    "w": "ワ ウィ ウ ウェ ウォ", "f": "ファ フィ フ フェ フォ", "j": "ジャ ジ ジュ ジェ ジョ",
+    "ch": "チャ チ チュ チェ チョ", "sh": "シャ シ シュ シェ ショ", "ng": "ンガ ンギ ング ンゲ ンゴ",
+}
+_LATIN_KANA = {
+    consonant: dict(zip("aiueo", row.split())) for consonant, row in _LATIN_ROWS.items()
+}
+# A consonant with no vowel after it takes this kana (otherwise its u kana).
+_LATIN_CODA = {"n": "ン", "m": "ム", "t": "ト", "d": "ド", "ch": "チ", "j": "ジ", "r": "ー"}
+_LATIN_VOWELS = "aeiouy"
+_LATIN_VOWEL_SPELLINGS = (   # longest first; "-" lengthens the vowel before it
+    ("eigh", "ei"), ("igh", "ai"), ("ee", "i-"), ("ea", "i-"), ("oo", "u-"), ("ou", "au"),
+    ("ow", "au"), ("ai", "ei"), ("ay", "ei"), ("ey", "ei"), ("oa", "o-"), ("oi", "oi"),
+    ("oy", "oi"), ("au", "o-"), ("aw", "o-"), ("ue", "u-"), ("ew", "u-"),
+)
+_LATIN_R_VOWELS = {"ar": "a-", "er": "a-", "ir": "a-", "ur": "a-", "or": "o-"}
+_LATIN_MAGIC_E = {"a": "ei", "e": "i-", "i": "ai", "o": "o-", "u": "u-"}
+_LATIN_SHORT = {"a": "a", "e": "e", "i": "i", "o": "o", "u": "a", "y": "i"}
+_LATIN_CONSONANT_SPELLINGS = (   # longest first
+    ("tch", ("ch",)), ("sh", ("sh",)), ("ch", ("ch",)), ("th", ("s",)), ("ph", ("f",)),
+    ("ck", ("q", "k")), ("wh", ("w",)), ("gh", ()), ("ng", ("ng",)), ("qu", ("k", "w")),
+    ("x", ("k", "s")), ("v", ("b",)), ("q", ("k",)),
+)
+
+
+def _latin_sounds(word: str) -> list[str]:
+    """Rough sounds of a lowercase Latin word.
+
+    Consonants, the vowels a i u e o, ``-`` (a long vowel) and ``q`` (small っ).
+    """
+    if word.startswith(("kn", "wr")):
+        word = word[1:]
+    # A final e after a consonant and another vowel is silent, and lengthens a vowel
+    # before a single consonant (cake, home, fire).
+    silent_e = (len(word) > 2 and word[-1] == "e" and word[-2] not in _LATIN_VOWELS
+                and any(c in _LATIN_VOWELS for c in word[:-2]))
+    body = word[:-1] if silent_e else word
+    sounds: list[str] = []
+    index = 0
+    while index < len(body):
+        rest = body[index:]
+        char, after = rest[0], rest[1:2]
+        magic = (silent_e and index == len(body) - 2 and char in _LATIN_MAGIC_E
+                 and body[-1] not in _LATIN_VOWELS)
+        vowels = None if magic else next(
+            ((s, v) for s, v in _LATIN_VOWEL_SPELLINGS if rest.startswith(s)), None)
+        if vowels is None and not magic and rest[:2] in _LATIN_R_VOWELS and not (
+                rest[2:3] and rest[2] in _LATIN_VOWELS):
+            vowels = (rest[:2], _LATIN_R_VOWELS[rest[:2]])
+        if vowels is not None:
+            sounds.extend(vowels[1])
+            index += len(vowels[0])
+        elif char in _LATIN_VOWELS and not (
+                char == "y" and (index == 0 or (after and after in _LATIN_VOWELS))):
+            if magic:
+                sounds.extend(_LATIN_MAGIC_E[char])
+            elif char == "y" and index == len(body) - 1:
+                sounds.extend("i-")
+            else:
+                sounds.append(_LATIN_SHORT[char])
+            index += 1
+        elif after == char:
+            sounds.append("q")
+            index += 1
+        else:
+            consonants = next(((s, v) for s, v in _LATIN_CONSONANT_SPELLINGS
+                               if rest.startswith(s)), None)
+            if consonants is None:
+                soft_c = char == "c" and after in ("e", "i", "y")
+                consonants = (char, ("s",) if soft_c else ("k",) if char == "c" else (char,))
+            sounds.extend(consonants[1])
+            index += len(consonants[0])
+    return sounds
+
+
+def _latin_kana(word: str) -> str:
+    """Katakana for a lowercase Latin word by the spelling rules above."""
+    sounds = _latin_sounds(word)
+    out: list[str] = []
+    index = 0
+    while index < len(sounds):
+        sound = sounds[index]
+        following = sounds[index + 1] if index + 1 < len(sounds) else ""
+        if sound in ("-", "q"):
+            out.append("ー" if sound == "-" else "ッ")
+        elif sound in _LATIN_KANA[""]:
+            out.append(_LATIN_KANA[""][sound])
+        elif following and following in _LATIN_KANA[""]:
+            out.append(_LATIN_KANA.get(sound, _LATIN_KANA[""])[following])
+            index += 1
+        elif sound == "r" and not out:
+            out.append("ル")
+        else:
+            out.append(_LATIN_CODA.get(sound) or _LATIN_KANA.get(sound, _LATIN_KANA[""])["u"])
+        index += 1
+    return "".join(out)
+
+
+@lru_cache(maxsize=1024)
+def _latin_readings(word: str) -> tuple[str, ...]:
+    """Hiragana readings of a Latin word, the usual one first.
+
+    The lexicon decides first; a capitalized abbreviation such as TV is read letter by
+    letter; anything else is read by the spelling rules.
+    """
+    lower = word.lower()
+    if lower in _LATIN_LEXICON:
+        spellings = _LATIN_LEXICON[lower].split("|")
+    elif len(word) > 1 and word.isupper():
+        spellings = ["".join(_LETTER_NAMES[c] for c in lower)]
+    elif lower.endswith("s") and lower[:-1] in _LATIN_LEXICON:
+        spellings = [s + "ズ" for s in _LATIN_LEXICON[lower[:-1]].split("|")]
+    else:
+        spellings = [_latin_kana(lower) or "".join(_LETTER_NAMES[c] for c in lower)]
+    return tuple(dict.fromkeys(_hiragana(s) for s in spellings))
+
+
 @dataclass(frozen=True)
 class _Token:
     start: int          # display span
@@ -705,6 +875,8 @@ class _Token:
     reading: str        # hiragana; empty for punctuation, symbols and spaces
     interjection: bool
     filler: bool
+    latin: bool = False                 # a word in Latin letters, read through the lexicon
+    readings: tuple[str, ...] = ()      # the other readings of a Latin word
 
 
 def _tokens(display: str) -> list[_Token]:
@@ -726,10 +898,15 @@ def _tokens(display: str) -> list[_Token]:
         start = min(spans[k][0] for k in range(index, cursor))
         end = max(spans[k][1] for k in range(index, cursor))
         reading = ""
+        readings: tuple[str, ...] = ()
+        latin = bool(_LATIN_WORD.fullmatch(surface)) and not (kana and kana != "*")
         # Punctuation and symbols get no kana; UniDic also files a lone kana letter
         # (e.g. the き of a cut-off word) under 記号, and that one keeps its reading.
         letters = all(unicodedata.category(char)[0] in "LN" for char in surface)
-        if pos1 not in _PUNCTUATION_POS and (pos1 != "記号" or letters):
+        if latin:
+            reading, *others = _latin_readings(surface)
+            readings = tuple(others)
+        elif pos1 not in _PUNCTUATION_POS and (pos1 != "記号" or letters):
             source = kana if kana and kana != "*" else surface
             reading = "".join(
                 char for char in _hiragana(source).casefold()
@@ -737,7 +914,8 @@ def _tokens(display: str) -> list[_Token]:
             )
         tokens.append(_Token(
             start=start, end=end, surface=display[start:end], reading=reading,
-            interjection=pos1 in ("感動詞", "フィラー"), filler="フィラー" in (pos1, pos2),
+            interjection=pos1 in ("感動詞", "フィラー") and not latin,
+            filler="フィラー" in (pos1, pos2) and not latin, latin=latin, readings=readings,
         ))
     return tokens
 
@@ -785,6 +963,7 @@ class _Side:
     unit_kana: tuple[int, ...]          # per diff unit (morpheme): kana start
     unit_display: tuple[int, ...]       # per diff unit: display start
     groups: tuple[_Group, ...]
+    latin: tuple[tuple[int, int] | None, ...] = ()  # per kana: display span of its Latin word
 
     def counted(self) -> int:
         """Kana that count: neither elastic nor part of a nonverbal token."""
@@ -795,8 +974,22 @@ class _Side:
         return sum(1 for start in self.char_start if start < display_index)
 
 
-def _analyse(display: str) -> _Side:
-    tokens = _tokens(display)
+def _reading_choices(tokens: list[_Token], limit: int) -> list[list[_Token]]:
+    """The token list once per combination of the readings of its Latin words, usual first.
+
+    Only the usual readings when there are more than ``limit`` combinations.
+    """
+    if math.prod(1 + len(token.readings) for token in tokens) > limit:
+        return [tokens]
+    options = [
+        [token, *(replace(token, reading=other) for other in token.readings)] for token in tokens
+    ]
+    return [list(combination) for combination in itertools.product(*options)]
+
+
+def _analyse(display: str, tokens: list[_Token] | None = None) -> _Side:
+    if tokens is None:
+        tokens = _tokens(display)
     runs = _nonverbal_runs(tokens)
     token_group: list[int | None] = [None] * len(tokens)
     offsets: list[int] = []
@@ -817,6 +1010,7 @@ def _analyse(display: str) -> _Side:
     kana: list[str] = []
     elastic: list[bool] = []
     group_of: list[int | None] = []
+    latin: list[tuple[int, int] | None] = []
     char_start: list[int] = []
     unit_kana: list[int] = []
     unit_display: list[int] = []
@@ -839,13 +1033,14 @@ def _analyse(display: str) -> _Side:
                 vowel = _VOWEL.get(char)
             kana.append(char)
             group_of.append(group)
+            latin.append((token.start, token.end) if token.latin else None)
             char_start.append(token.start)
     if unit_display:
         unit_display[0] = 0
     return _Side(
         display=display, kana="".join(kana), elastic=tuple(elastic), group=tuple(group_of),
         char_start=tuple(char_start), unit_kana=tuple(unit_kana),
-        unit_display=tuple(unit_display), groups=tuple(groups),
+        unit_display=tuple(unit_display), groups=tuple(groups), latin=tuple(latin),
     )
 
 
@@ -1061,6 +1256,15 @@ class _Comparison:
             matched.append(matched[-1] + (op == "match" and expected.group[i] is None))
         totals = {kind: sum(len(run.steps) for run in runs if run.category == kind)
                   for kind in ("missing", "extra")}
+        # A Latin word heard with at least half of its sounds substituted was heard as
+        # a different word (on for off), not with an accent.
+        word_size = Counter(word for word, elastic, group in zip(
+            expected.latin, expected.elastic, expected.group)
+            if word is not None and not elastic and group is None)
+        word_subs = Counter(expected.latin[steps[k][1]] for k, category in
+                            enumerate(self.categories) if category == "substitute")
+        different = {word for word, count in word_subs.items()
+                     if word is not None and LATIN_WORD_DIFFERENT_RATIO * word_size[word] <= count}
         issues: list[Issue] = []
         step_issue: list[int | None] = [None] * len(steps)
         for run in runs:
@@ -1098,9 +1302,14 @@ class _Comparison:
                               f"Heard words that are not in the line: "
                               f"{heard.kana[h_span[0]:h_span[1]]}.", None, h_span, seconds)
             elif run.category == "substitute":
-                issue = Issue("substitute", "warn",
-                              f"Heard {heard.kana[h_span[0]:h_span[1]]} instead of "
-                              f"{expected.kana[e_span[0]:e_span[1]]}.", e_span, h_span, seconds)
+                detail = (f"Heard {heard.kana[h_span[0]:h_span[1]]} instead of "
+                          f"{expected.kana[e_span[0]:e_span[1]]}.")
+                words = sorted({expected.latin[steps[k][1]] for k in run.steps} & different)
+                if words:
+                    names = " and ".join(expected.display[start:end] for start, end in words)
+                    detail = detail[:-1] + f": {names} was heard as a different word."
+                issue = Issue("substitute", "fail" if words else "warn", detail,
+                              e_span, h_span, seconds)
             else:
                 issue = self._nonverbal_issue(run.category, e_span, h_span, seconds)
             for k in run.steps:
@@ -1180,6 +1389,33 @@ class _Comparison:
         return segments
 
 
+def _compare(expected_text: str, heard_text: str, slots: list[tuple[int, str]],
+             segments: tuple[Segment, ...]) -> _Comparison:
+    """The comparison under the readings of Latin words that fit the take best.
+
+    Lines and transcripts without Latin words have one reading, so one comparison.
+    Otherwise the fewest severe issues, then the fewest differing kana, win; ties keep
+    the usual readings.
+    """
+    e_tokens, h_tokens = _tokens(expected_text), _tokens(heard_text)
+    e_choices = _reading_choices(e_tokens, READING_CHOICES)
+    h_choices = _reading_choices(h_tokens, max(1, READING_CHOICES // len(e_choices)))
+    best: tuple[tuple[int, int], _Comparison] | None = None
+    for e_choice, h_choice in itertools.product(e_choices, h_choices):
+        comparison = _Comparison(_analyse(expected_text, e_choice),
+                                 _analyse(heard_text, h_choice), slots, segments)
+        if len(e_choices) * len(h_choices) == 1:
+            return comparison
+        issues, _ = comparison.issues()
+        score = (max((_rank(issue.severity) for issue in issues), default=0),
+                 sum(category in ("missing", "extra", "substitute")
+                     for category in comparison.categories))
+        if best is None or score < best[0]:
+            best = (score, comparison)
+    assert best is not None
+    return best[1]
+
+
 # ---------------------------------------------------------------------- check
 
 
@@ -1238,7 +1474,8 @@ def check_take(
         diff = [DiffSegment("missing", expected_text, heard_text, 0)] if (
             expected_text or heard_text) else []
     else:
-        comparison = _Comparison(expected, heard, slots, transcript.segments)
+        comparison = _compare(expected_text, heard_text, slots, transcript.segments)
+        expected, heard = comparison.expected, comparison.heard
         text_issues, step_issue = comparison.issues()
         diff = comparison.diff(step_issue, text_issues, len(issues))
         issues.extend(text_issues)

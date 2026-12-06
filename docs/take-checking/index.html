@@ -688,6 +688,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#lines-in-latin-letters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lines in Latin letters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nonverbal-sounds" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1068,6 +1079,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#lines-in-latin-letters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lines in Latin letters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nonverbal-sounds" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1204,6 +1226,8 @@ spelling differences that sound the same do not count:</p>
 <li>Kanji and kana spellings of a word match: 綺麗 and きれい, 電気 and でんき.</li>
 <li>Full-width letters and digits match their normal forms (ＯＫ and OK), and Arabic
   numerals match kanji numerals (10時 and 十時, 25 and 二十五).</li>
+<li>Words in Latin letters are read in katakana (Ready and レディ); see
+  <a href="#lines-in-latin-letters">Lines in Latin letters</a>.</li>
 <li>Punctuation, symbols, and spaces are ignored.</li>
 <li>Lengthening is free: <code>ー</code>, a small <code>っ</code>, and a vowel that only stretches the
   previous sound (ほーら and ほら, ねー and ね, おはよう and おはよー) cost nothing.</li>
@@ -1212,6 +1236,30 @@ spelling differences that sound the same do not count:</p>
 </ul>
 <p>The two readings are then aligned sound by sound. Counts below are in kana and leave
 out lengthening and nonverbal sounds.</p>
+<h3 id="lines-in-latin-letters">Lines in Latin letters</h3>
+<p>A line can write an English word in Latin letters, such as <code>Ready.</code>, <code>Lights on.</code>,
+or <code>Good night.</code>, for the model to say with a Japanese accent. Whisper writes what
+it hears in katakana (レディ, ライツオン) and now and then in Latin letters. The
+dictionary has no reading for Latin words, so the checker gives each one a katakana
+reading, on both sides, before comparing:</p>
+<ul>
+<li>Common words come from a built-in list, which also holds the other spellings
+  Whisper uses for a word: Lights as ライツ or ライト, Good night as グッドナイト or
+  グッナイ, Welcome as ウェルカム or ウエルカム, Yes as イエス or イェス. The
+  comparison uses the spelling that fits the take best, so <code>Lights on.</code> heard as
+  ライトオン passes. Long vowels need no list entry: レディ and レディー match because
+  lengthening is free.</li>
+<li>A word in capitals that is not in the list, such as <code>TV</code>, is read letter by
+  letter (ティーブイ). A plural of a listed word adds ズ.</li>
+<li>Any other word gets a rough reading from its spelling (kitchen → キッチン). It is
+  only close, so such a word can show as <code>substitute</code> (a warning) although it was
+  said correctly; it does not by itself make the take fail.</li>
+</ul>
+<p>A cut-off Latin line still fails as <code>missing_end</code> (<code>Ready.</code> heard as レ is missing
+でぃ). A Latin word heard as a different word also fails: when at least half of a
+Latin word's sounds are substituted (<code>Lights on.</code> heard as ライツオフ), the
+<code>substitute</code> issue is a <code>fail</code> and names the word. One sound off in a longer word
+(ライス for Lights) stays a warning. Japanese words are compared exactly as before.</p>
 <h3 id="nonverbal-sounds">Nonverbal sounds</h3>
 <p>Whisper often drops laughs and fillers, or writes them differently from the line.
 These differences are reported as <code>info</code>, not as errors:</p>
@@ -1270,8 +1318,8 @@ so a cut-off word next to a filler is still reported as missing.</p>
 </tr>
 <tr>
 <td><code>substitute</code></td>
-<td>warn</td>
-<td>A different sound was heard in place: a mispronunciation, or a different reading of a kanji.</td>
+<td>warn; fail when at least half of a Latin word's sounds differ</td>
+<td>A different sound was heard in place: a mispronunciation, or a different reading of a kanji. For a word in Latin letters, half or more of it substituted means a different word was heard (ライツオフ for <code>Lights on.</code>).</td>
 </tr>
 <tr>
 <td><code>nonverbal_dropped</code></td>
@@ -1357,6 +1405,9 @@ exact kana that are missing (ぶんです).</p>
   to every take you keep.</li>
 <li>Kanji with several readings can be read differently on the two sides, which shows
   as <code>substitute</code>.</li>
+<li>English words outside the built-in list get a rough reading from their spelling,
+  so a correct take of such a word can warn. Write the line in katakana if the
+  warning keeps coming back.</li>
 <li>The checker does not judge voice, emotion, or naturalness.</li>
 </ul>
 

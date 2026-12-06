@@ -100,7 +100,7 @@ def test_clean_take_passes(tmp_path):
     result = _run(tmp_path, "おはようございます。", "おはようございます。")
 
     assert result.status == "pass"
-    assert result.version == CHECKER_VERSION == "2"
+    assert result.version == CHECKER_VERSION == "3"
     assert result.issues == ()
     assert _diff(result) == [("equal", "おはようございます。", "おはようございます。")]
     assert result.expected_kana == result.heard_kana == "おはようございます"
@@ -315,6 +315,113 @@ def test_whisper_annotations_and_inline_tags_are_removed(tmp_path):
     assert result.expected_text == "電気を つけますね。"
     assert result.heard_text == "電気を、つけますね"
     assert result.issues == ()
+
+
+# --- lines in Latin letters ------------------------------------------------------
+
+
+@pytest.mark.parametrize(("line", "heard"), [
+    # Observed with faster-whisper large-v3 (these failed or warned before).
+    ("Ready.", "レディ"),
+    ("Ready.", "レディー"),
+    ("Listening.", "リスニング"),
+    ("Yes?", "イエス?"),
+    ("Yes?", "イエス。"),
+    # Plausible katakana for the other English lines.
+    ("Lights on.", "ライツオン"),
+    ("Lights on.", "ライトオン。"),
+    ("Lights off.", "ライツオフ"),
+    ("Good night.", "グッドナイト。"),
+    ("Good night.", "グッナイ"),
+    ("Welcome back!", "ウェルカムバック!"),
+    ("Welcome back!", "ウエルカムバック！"),
+    ("Good morning!", "グッドモーニング!"),
+    ("Good morning!", "グッモーニング"),
+    ("Bye bye.", "バイバイ"),
+    ("Bye bye.", "バイバーイ。"),
+    # Whisper sometimes writes the Latin word; either side may be Latin.
+    ("Ready.", "Ready."),
+    ("レディ。", "Ready"),
+    ("Lights on.", "lights on"),
+    ("ＯＫです", "オーケーです"),
+])
+def test_latin_line_heard_in_katakana_passes(tmp_path, line, heard):
+    result = _run(tmp_path, line, heard)
+
+    assert result.status == "pass", result.issues
+    assert result.issues == ()
+    assert [segment.op for segment in result.diff] == ["equal"]
+
+
+def test_latin_line_reading_is_shown_in_kana(tmp_path):
+    result = _run(tmp_path, "Ready.", "レディー")
+
+    assert (result.expected_kana, result.heard_kana) == ("れでぃ", "れでぃー")
+    assert _diff(result) == [("equal", "Ready.", "レディー")]
+    # The reading that fits the take is used: ライト for Lights when that was heard.
+    assert _run(tmp_path, "Lights on.", "ライトオン").expected_kana == "らいとおん"
+
+
+@pytest.mark.parametrize(("line", "heard", "lost"), [
+    ("Ready.", "レ", "でぃ"),
+    ("Listening.", "リスニ", "んぐ"),
+    ("Lights on.", "ライツ", "おん"),
+    ("Good night.", "グッド", "ない"),     # the グッナイ reading is the closer one
+    ("Welcome back!", "ウェルカム", "ばっく"),
+    ("Good morning!", "グッド", "もーにんぐ"),
+    ("Bye bye.", "バイ", "ばい"),
+])
+def test_cut_off_latin_line_fails(tmp_path, line, heard, lost):
+    result = _run(tmp_path, line, heard)
+
+    assert _kinds(result) == [("missing_end", "fail")]
+    assert result.issues[0].detail == f"The end of the line is missing: {lost}."
+
+
+@pytest.mark.parametrize(("line", "heard", "word"), [
+    ("Lights on.", "ライツオフ", "on"),
+    ("Lights off.", "ライツオン", "off"),
+    ("Good night.", "グッドモーニング", "night"),
+    ("Ready.", "リスニング", "Ready"),
+])
+def test_latin_word_heard_as_a_different_word_fails(tmp_path, line, heard, word):
+    result = _run(tmp_path, line, heard)
+
+    assert result.status == "fail"
+    issue = result.issues[0]
+    assert (issue.kind, issue.severity) == ("substitute", "fail")
+    assert issue.detail.endswith(f": {word} was heard as a different word.")
+
+
+def test_latin_line_replaced_by_other_words_fails(tmp_path):
+    assert _run(tmp_path, "Yes?", "ノー").status == "fail"
+    assert _run(tmp_path, "Ready.", "ご視聴ありがとうございました").status == "fail"
+    assert _run(tmp_path, "Welcome back!", "おかえりなさい").status == "fail"
+
+
+def test_one_sound_off_in_a_latin_word_only_warns(tmp_path):
+    # ライツ heard as ライス: one of three sounds, an accent rather than another word.
+    result = _run(tmp_path, "Lights on.", "ライスオン")
+    assert _kinds(result) == [("substitute", "warn")]
+    assert result.issues[0].detail == "Heard す instead of つ."
+
+
+def test_japanese_substitutions_still_only_warn(tmp_path):
+    # The different-word rule is for Latin words; Japanese lines are checked as before.
+    # Half of はい substituted would fail a Latin word.
+    assert _kinds(_run(tmp_path, "はい、つけます", "かい、つけます")) == [("substitute", "warn")]
+
+
+def test_latin_readings_from_lexicon_letters_and_spelling():
+    assert take_check._latin_readings("Ready") == ("れでぃ",)
+    assert take_check._latin_readings("LIGHTS") == ("らいつ", "らいと")
+    assert take_check._latin_readings("TV") == ("てぃーぶい",)         # an abbreviation
+    assert take_check._latin_readings("rooms") == ("るーむず",)        # plural of a lexicon word
+    for word in ("kitchen", "nice", "cake", "phone", "singer", "x", "gh", "rhythm"):
+        reading = take_check._latin_readings(word)[0]
+        assert reading and all("ぁ" <= char <= "ゖ" or char == "ー" for char in reading), word
+    assert take_check._latin_readings("cake") == ("けいく",)
+    assert take_check._latin_readings("singer") == ("しんがー",)
 
 
 # --- nonverbal ------------------------------------------------------------------

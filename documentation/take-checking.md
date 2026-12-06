@@ -60,6 +60,8 @@ spelling differences that sound the same do not count:
 - Kanji and kana spellings of a word match: 綺麗 and きれい, 電気 and でんき.
 - Full-width letters and digits match their normal forms (ＯＫ and OK), and Arabic
   numerals match kanji numerals (10時 and 十時, 25 and 二十五).
+- Words in Latin letters are read in katakana (Ready and レディ); see
+  [Lines in Latin letters](#lines-in-latin-letters).
 - Punctuation, symbols, and spaces are ignored.
 - Lengthening is free: `ー`, a small `っ`, and a vowel that only stretches the
   previous sound (ほーら and ほら, ねー and ね, おはよう and おはよー) cost nothing.
@@ -68,6 +70,32 @@ spelling differences that sound the same do not count:
 
 The two readings are then aligned sound by sound. Counts below are in kana and leave
 out lengthening and nonverbal sounds.
+
+### Lines in Latin letters
+
+A line can write an English word in Latin letters, such as `Ready.`, `Lights on.`,
+or `Good night.`, for the model to say with a Japanese accent. Whisper writes what
+it hears in katakana (レディ, ライツオン) and now and then in Latin letters. The
+dictionary has no reading for Latin words, so the checker gives each one a katakana
+reading, on both sides, before comparing:
+
+- Common words come from a built-in list, which also holds the other spellings
+  Whisper uses for a word: Lights as ライツ or ライト, Good night as グッドナイト or
+  グッナイ, Welcome as ウェルカム or ウエルカム, Yes as イエス or イェス. The
+  comparison uses the spelling that fits the take best, so `Lights on.` heard as
+  ライトオン passes. Long vowels need no list entry: レディ and レディー match because
+  lengthening is free.
+- A word in capitals that is not in the list, such as `TV`, is read letter by
+  letter (ティーブイ). A plural of a listed word adds ズ.
+- Any other word gets a rough reading from its spelling (kitchen → キッチン). It is
+  only close, so such a word can show as `substitute` (a warning) although it was
+  said correctly; it does not by itself make the take fail.
+
+A cut-off Latin line still fails as `missing_end` (`Ready.` heard as レ is missing
+でぃ). A Latin word heard as a different word also fails: when at least half of a
+Latin word's sounds are substituted (`Lights on.` heard as ライツオフ), the
+`substitute` issue is a `fail` and names the word. One sound off in a longer word
+(ライス for Lights) stays a warning. Japanese words are compared exactly as before.
 
 ### Nonverbal sounds
 
@@ -97,7 +125,7 @@ so a cut-off word next to a filler is still reported as missing.
 | `missing_end` | fail from 2 kana, warn for 1 | The end of the line was not heard; the take may have stopped early. A take that stops right after its opening laugh counts here. |
 | `missing_middle` | fail for a gap of 3 kana or more, or when all missing kana reach 20 % of the line (at least 3); otherwise warn | Sounds inside the line were not heard. |
 | `extra` | fail when extra kana reach 25 % of the line (at least 4); otherwise warn | Whisper heard speech that is not in the line, such as a repeated phrase or a tag read aloud. |
-| `substitute` | warn | A different sound was heard in place: a mispronunciation, or a different reading of a kanji. |
+| `substitute` | warn; fail when at least half of a Latin word's sounds differ | A different sound was heard in place: a mispronunciation, or a different reading of a kanji. For a word in Latin letters, half or more of it substituted means a different word was heard (ライツオフ for `Lights on.`). |
 | `nonverbal_dropped` | info | A laugh, interjection, or filler in the line was not heard. Listen to confirm it is there. |
 | `nonverbal_changed` | info | A nonverbal sound was heard differently, was added, or was heard at a sound-event tag. |
 | `abrupt_end` | warn | The audio is still loud in its last 30 ms (above −35 dBFS) and speech runs to the very end, so the last sound may be cut. |
@@ -140,4 +168,7 @@ exact kana that are missing (ぶんです).
   to every take you keep.
 - Kanji with several readings can be read differently on the two sides, which shows
   as `substitute`.
+- English words outside the built-in list get a rough reading from their spelling,
+  so a correct take of such a word can warn. Write the line in katakana if the
+  warning keeps coming back.
 - The checker does not judge voice, emotion, or naturalness.
