@@ -311,9 +311,9 @@
   }
   function controlKey(take) { const c = comparableControls(take); return c ? JSON.stringify(c) : "omnivoice"; }
   function checkStatus(take) { return take.check_state === "done" && take.check ? take.check.status : null; }
-  function isHiddenByDefault(take) {
-    return take.status !== "kept" && (take.status === "rejected" || checkStatus(take) === "fail");
-  }
+  // Only a rejection collapses a take. A failed check is a hint (it can be wrong, e.g.
+  // on an English line), so those takes stay in view with their red badge.
+  function isHiddenByDefault(take) { return take.status === "rejected"; }
 
   // ---------- render: groups and lines ----------
   function allGroups() {
@@ -806,7 +806,7 @@
       const shown = [];
       let hidden = 0;
       for (const take of sorted) {
-        // Never collapse the take being reviewed or one with an unsaved note, even if a new check fails it.
+        // Never collapse the take being reviewed or one with an unsaved note.
         const pinned = take.id === ui.current || ui.notes.has(take.id) || ui.revealedTakes.has(take.id);
         if (!revealed && !pinned && isHiddenByDefault(take)) { hidden += 1; continue; }
         shown.push(take);
@@ -828,7 +828,7 @@
     reconcile($("lines-review"), nodes);
     const pending = scope.filter(c => c.status === "pending").length;
     $("take-count").textContent = scope.length
-      ? `${plural(visible.length, "take")} shown of ${scope.length} · ${pending} awaiting review · ${scope.filter(c => c.status === "kept").length} kept · ${scope.filter(c => c.published).length} published${hiddenCount ? ` · ${hiddenCount} failed or rejected collapsed` : ""}`
+      ? `${plural(visible.length, "take")} shown of ${scope.length} · ${pending} awaiting review · ${scope.filter(c => c.status === "kept").length} kept · ${scope.filter(c => c.published).length} published${hiddenCount ? ` · ${hiddenCount} rejected collapsed` : ""}`
       : "No takes yet.";
     renderComparison(scope);
     if (ui.current && !document.querySelector(`.take-card[data-id="${ui.current}"]`)) ui.current = null;
@@ -867,7 +867,7 @@
       );
       replace(block.footer, );
       if (hidden || (ui.revealedLines.has(key) && !$("show-hidden").checked)) {
-        const toggle = h("button", {type: "button", class: "text-button", "data-key": `reveal-${key}`}, hidden ? `Show ${plural(hidden, "failed or rejected take")}` : "Collapse failed and rejected takes");
+        const toggle = h("button", {type: "button", class: "text-button", "data-key": `reveal-${key}`}, hidden ? `Show ${plural(hidden, "rejected take")}` : "Collapse rejected takes");
         toggle.addEventListener("click", () => {
           if (ui.revealedLines.has(key)) ui.revealedLines.delete(key); else ui.revealedLines.add(key);
           render();
