@@ -202,7 +202,7 @@
 .diff-extra::before { content: "+"; font-weight: 700; margin-right: 1px; }
 .diff-nonverbal { background: var(--nonverbal-soft); color: var(--nonverbal); border-bottom: 2px dotted var(--nonverbal); border-radius: 2px; padding: 0 1px; }
 .diff-nonverbal-heard { color: var(--nonverbal); font-size: .85em; margin-left: 2px; }
-.heard { font-size: 13px !important; overflow-wrap: anywhere; }
+.heard, .pitch { font-size: 13px !important; overflow-wrap: anywhere; }
 .issues { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
 .issue { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.45; }
 .issue .severity { flex: 0 0 38px; text-align: center; font: 600 10px/1.6 var(--utility); text-transform: uppercase; border-radius: 3px; background: #e8ece9; color: var(--ink-soft); }

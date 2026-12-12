@@ -75,6 +75,21 @@ The `[start_phrase]` section has its own distance, margin, and `top_k` because w
 ```
 
 The server binds to `127.0.0.1`. Treat it as local process coordination, not a network API.
+
+## Response take checks
+
+`[response_check]` holds limits for the [automatic check](take-checking.md) of generated
+response takes. Both Studio and `voice-io responses` read it.
+
+```toml
+[response_check]
+pitch_limit_hz = 450
+```
+
+`pitch_limit_hz` is the highest median pitch a take may have before its check warns
+with `high_pitch`. Leave it out for no limit. The right value depends on the voice:
+listen to a few takes, read their pitch in Studio, and set the limit just below the
+ones that sound too high.
 ## Command PCEN tuning
 
 PCEN reduces the impact of steady room noise, microphone gain, and speaker

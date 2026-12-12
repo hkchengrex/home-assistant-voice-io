@@ -75,10 +75,11 @@ def _write_raw(path, payload, *, encoding, channels, rate, bits):
     return path
 
 
-def _run(tmp_path, line, heard, *, audio=None, rate=RATE, finish_reason="eos", **fake):
+def _run(tmp_path, line, heard, *, audio=None, rate=RATE, finish_reason="eos",
+         pitch_limit_hz=None, **fake):
     path = _write(tmp_path / "take.raw.wav", _speech() if audio is None else audio, rate)
     return _checked(check_take(path, line, transcriber=FakeTranscriber(heard, **fake),
-                               finish_reason=finish_reason))
+                               finish_reason=finish_reason, pitch_limit_hz=pitch_limit_hz))
 
 
 def _checked(result):
@@ -100,7 +101,7 @@ def test_clean_take_passes(tmp_path):
     result = _run(tmp_path, "おはようございます。", "おはようございます。")
 
     assert result.status == "pass"
-    assert result.version == CHECKER_VERSION == "3"
+    assert result.version == CHECKER_VERSION == "4"
     assert result.issues == ()
     assert _diff(result) == [("equal", "おはようございます。", "おはようございます。")]
     assert result.expected_kana == result.heard_kana == "おはようございます"
@@ -530,6 +531,56 @@ def test_clipping_above_a_tenth_of_a_percent(tmp_path, clipped, warns):
     result = _run(tmp_path, "はい", "はい", audio=audio)
 
     assert (("clipping", "warn") in _kinds(result)) is warns
+
+
+def _voice(pitch, seconds=0.8, *, rate=RATE):
+    """A falling-harmonic tone at ``pitch`` Hz, with silence around it."""
+    time = np.arange(round(rate * seconds)) / rate
+    tone = sum(np.sin(2 * np.pi * pitch * k * time) / k for k in (1, 2, 3))
+    return np.concatenate([np.zeros(rate // 10), 0.15 * tone, np.zeros(rate // 5)])
+
+
+@pytest.mark.parametrize("pitch", [110, 220, 330, 480, 700])
+def test_pitch_is_the_median_of_the_voiced_part(tmp_path, pitch):
+    result = _run(tmp_path, "はい", "はい", audio=_voice(pitch))
+
+    assert result.audio.pitch_hz == pytest.approx(pitch, rel=0.02)
+    assert result.audio.voiced_seconds == pytest.approx(0.8, abs=0.05)
+    assert _kinds(result) == []   # no limit, no warning
+
+
+def test_pitch_follows_most_of_the_take(tmp_path):
+    # 0.6 s at 250 Hz, then 0.3 s at 500 Hz: the median is the longer part.
+    audio = np.concatenate([_voice(250, 0.6)[:-RATE // 5], _voice(500, 0.3)[RATE // 10:]])
+    assert _run(tmp_path, "はい", "はい", audio=audio).audio.pitch_hz == pytest.approx(250, rel=0.02)
+
+
+@pytest.mark.parametrize(("limit", "warns"), [(None, False), (300, True), (360, False)])
+def test_high_pitch_warns_above_the_limit(tmp_path, limit, warns):
+    result = _run(tmp_path, "はい", "はい", audio=_voice(330), pitch_limit_hz=limit)
+
+    assert _kinds(result) == ([("high_pitch", "warn")] if warns else [])
+    assert result.status == ("warn" if warns else "pass")
+    if warns:
+        assert result.issues[0].detail == "The median pitch is 330 Hz, above the limit of 300 Hz."
+
+
+def test_too_little_voiced_sound_has_no_pitch(tmp_path):
+    # 0.1 s of voice, then noise: too little to tell, so no pitch and no warning.
+    noise = 0.1 * np.random.default_rng(5).standard_normal(RATE // 2)
+    audio = np.concatenate([_voice(600, 0.1)[:-RATE // 5], noise, np.zeros(RATE // 5)])
+    result = _run(tmp_path, "はい", "はい", audio=audio, pitch_limit_hz=300)
+
+    assert result.audio.pitch_hz is None
+    assert result.audio.voiced_seconds < 0.15
+    assert _kinds(result) == []
+
+
+def test_results_without_pitch_still_load():
+    old = json.loads((FIXTURES / "checks.json").read_text(encoding="utf-8"))["pass"]
+    assert "pitch_hz" not in old["audio"]
+    audio = CheckResult.from_dict(old).audio
+    assert audio.pitch_hz is None and audio.voiced_seconds == 0.0
 
 
 def test_signal_checks_read_the_raw_take(tmp_path):

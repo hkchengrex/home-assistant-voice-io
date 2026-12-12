@@ -249,6 +249,7 @@ Each take carries the automatic check. The fields to read:
 | `check.status` | `pass`, `warn` or `fail` |
 | `check.issues[]` | `kind`, `severity` and a one-sentence `detail`, e.g. `missing_end` / `fail` |
 | `check.heard_text`, `check.diff` | what the speech recognizer heard, and a word-level diff against the line |
+| `check.audio.pitch_hz` | the take's median pitch in Hz, or `null` when too little of it is voiced; above the configured limit it is a `high_pitch` warning |
 | `generation` | `seed`, `finish_reason` (`length` means it hit `--max-frames`), `frames`, `audio_seconds` |
 | `settings` | the exact controls of this take |
 | `audio_path` | the take's WAV file |

@@ -55,20 +55,22 @@ def open_core(
 
 
 class _TakeChecker:
-    def __init__(self, transcriber: Any) -> None:
+    def __init__(self, transcriber: Any, pitch_limit_hz: float | None = None) -> None:
         self.transcriber = transcriber
+        self.pitch_limit_hz = pitch_limit_hz
 
     def check(self, path: Path, text: str, finish_reason: str | None = None) -> Any:
         from .take_check import check_take
 
-        return check_take(Path(path), text, transcriber=self.transcriber, finish_reason=finish_reason)
+        return check_take(Path(path), text, transcriber=self.transcriber, finish_reason=finish_reason,
+                          pitch_limit_hz=self.pitch_limit_hz)
 
 
-def load_checker(device: str) -> Any:
+def load_checker(device: str, pitch_limit_hz: float | None = None) -> Any:
     """Load the local checker now (faster-whisper is imported lazily, here)."""
     from .take_check import whisper_transcriber
 
-    return _TakeChecker(whisper_transcriber(device, cpu_threads=CHECKER_THREADS))
+    return _TakeChecker(whisper_transcriber(device, cpu_threads=CHECKER_THREADS), pitch_limit_hz)
 
 
 class _Checker:
@@ -78,14 +80,15 @@ class _Checker:
     over the workspace setting, which belongs to Studio.
     """
 
-    def __init__(self, device: str) -> None:
+    def __init__(self, device: str, pitch_limit_hz: float | None = None) -> None:
         self.device = device
+        self.pitch_limit_hz = pitch_limit_hz
         self.instance: Any = None
 
     def load(self) -> Any:
         if self.instance is None:
             try:
-                self.instance = load_checker(self.device)
+                self.instance = load_checker(self.device, self.pitch_limit_hz)
             except CheckerUnavailable:
                 raise
             except (ImportError, OSError, RuntimeError) as exc:
@@ -856,7 +859,7 @@ def run(args: argparse.Namespace) -> int:
             config = load_config(Path(args.config).resolve())
         except (OSError, ValueError) as exc:
             raise UsageError(f"Configuration error: {exc}") from exc
-        checker = _Checker(getattr(args, "device", "cpu"))
+        checker = _Checker(getattr(args, "device", "cpu"), config.response_check.pitch_limit_hz)
         recordings = Path(getattr(args, "recordings", "recordings")).resolve()
         core = open_core(config, workspace, recordings.parent / "assets",
                          create=bool(args.create_workspace), checker_factory=checker)

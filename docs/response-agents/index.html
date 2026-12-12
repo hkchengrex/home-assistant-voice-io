@@ -1636,6 +1636,10 @@ job to stop after the chunk in flight, then exits 1 with the takes saved so far.
 <td>what the speech recognizer heard, and a word-level diff against the line</td>
 </tr>
 <tr>
+<td><code>check.audio.pitch_hz</code></td>
+<td>the take's median pitch in Hz, or <code>null</code> when too little of it is voiced; above the configured limit it is a <code>high_pitch</code> warning</td>
+</tr>
+<tr>
 <td><code>generation</code></td>
 <td><code>seed</code>, <code>finish_reason</code> (<code>length</code> means it hit <code>--max-frames</code>), <code>frames</code>, <code>audio_seconds</code></td>
 </tr>

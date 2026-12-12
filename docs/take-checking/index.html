@@ -726,6 +726,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pitch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pitch
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#read-the-diff" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1117,6 +1128,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pitch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pitch
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#read-the-diff" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1347,6 +1369,11 @@ so a cut-off word next to a filler is still reported as missing.</p>
 <td>A pause longer than 1.2 s inside the take, or more than 1.0 s of silence at the end.</td>
 </tr>
 <tr>
+<td><code>high_pitch</code></td>
+<td>warn</td>
+<td>The take's median pitch is above the configured limit. Only reported when a <a href="#pitch">pitch limit</a> is set.</td>
+</tr>
+<tr>
 <td><code>unknown_tag</code></td>
 <td>info</td>
 <td>An inline tag is not in the model's documented list and may be read aloud as text.</td>
@@ -1356,8 +1383,22 @@ so a cut-off word next to a filler is still reported as missing.</p>
 <p>Each issue has a one-line explanation. Where possible it also gives the kana
 involved and the time range (in seconds) of the transcript segment that contains the
 problem, so you can jump to it while listening. Signal checks (<code>abrupt_end</code>,
-<code>clipping</code>, <code>long_silence</code>) use the raw take exactly as the Space returned it, before
-trimming and normalization for playback.</p>
+<code>clipping</code>, <code>long_silence</code>, <code>high_pitch</code>) use the raw take exactly as the Space
+returned it, before trimming and normalization for playback.</p>
+<h2 id="pitch">Pitch</h2>
+<p>A cloned voice can come out much higher than its reference, mostly on bright or
+excited lines. Each result records the take's median pitch in Hz (<code>audio.pitch_hz</code>),
+measured over the voiced part of the take, and how long that part is
+(<code>audio.voiced_seconds</code>). Studio shows the pitch under the take's issues.</p>
+<p>To be warned about high takes, set a limit in the configuration:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">[response_check]</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">pitch_limit_hz</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">450</span>
+</code></pre></div>
+<p>A take whose median pitch is above the limit gets a <code>high_pitch</code> warning. There is no
+default limit, because the right value depends on the voice. After changing it,
+recheck the takes you want judged against the new limit.</p>
+<p>Pitch needs at least 0.15 s of voiced sound. A shorter take, such as a single short
+interjection, a laugh, or a whisper, has no pitch reading and never gets the warning.</p>
 <h2 id="read-the-diff">Read the diff</h2>
 <p>The diff shows the line and the transcript side by side, split into whole words with
 punctuation kept on the word before it. Each piece is one of:</p>
@@ -1408,7 +1449,8 @@ exact kana that are missing (ぶんです).</p>
 <li>English words outside the built-in list get a rough reading from their spelling,
   so a correct take of such a word can warn. Write the line in katakana if the
   warning keeps coming back.</li>
-<li>The checker does not judge voice, emotion, or naturalness.</li>
+<li>Apart from the median pitch, the checker does not judge voice, emotion, or
+  naturalness.</li>
 </ul>
 
 

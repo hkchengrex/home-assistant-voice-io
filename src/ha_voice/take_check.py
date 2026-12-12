@@ -30,7 +30,7 @@ import numpy as np
 
 from .drama_generation import _INLINE_TAG, inline_tags, known_tags
 
-CHECKER_VERSION = "3"
+CHECKER_VERSION = "4"
 
 STATUSES = ("pass", "warn", "fail")
 SEVERITIES = ("info", "warn", "fail")
@@ -38,7 +38,7 @@ DIFF_OPS = ("equal", "missing", "extra", "substitute", "nonverbal")
 ISSUE_KINDS = (
     "silent", "frame_limit", "missing_start", "missing_end", "missing_middle",
     "extra", "substitute", "nonverbal_dropped", "nonverbal_changed", "abrupt_end",
-    "clipping", "long_silence", "unknown_tag",
+    "clipping", "long_silence", "unknown_tag", "high_pitch",
 )
 ASR_MODEL = "large-v3"
 ASR_DEVICES = ("cpu", "cuda")
@@ -77,6 +77,12 @@ CLIP_RATIO = 0.001
 INTERNAL_GAP_SECONDS = 1.2
 TRAILING_SILENCE_SECONDS = 1.0
 DBFS_FLOOR = -120.0
+# Pitch (YIN): the median over voiced 25 ms windows, one every 10 ms.
+PITCH_MIN_HZ = 80.0
+PITCH_MAX_HZ = 1000.0
+PITCH_WINDOW_SECONDS = 0.025
+PITCH_APERIODICITY = 0.15
+PITCH_MIN_VOICED_SECONDS = 0.15
 LATIN_WORD_DIFFERENT_RATIO = 0.5
 READING_CHOICES = 64
 
@@ -184,6 +190,9 @@ class AudioStats:
     speech_end: float | None
     peak_dbfs: float
     end_dbfs: float
+    # Median pitch of the voiced part, or None when too little of the take is voiced.
+    pitch_hz: float | None = None
+    voiced_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -250,6 +259,8 @@ class CheckResult:
                 "speech_end": self.audio.speech_end,
                 "peak_dbfs": self.audio.peak_dbfs,
                 "end_dbfs": self.audio.end_dbfs,
+                "pitch_hz": self.audio.pitch_hz,
+                "voiced_seconds": self.audio.voiced_seconds,
             },
             "asr": {
                 "transcriber": self.asr.transcriber,
@@ -292,6 +303,9 @@ class CheckResult:
                 speech_end=_optional_float(audio["speech_end"]),
                 peak_dbfs=float(audio["peak_dbfs"]),
                 end_dbfs=float(audio["end_dbfs"]),
+                # Results from before checker version 4 have no pitch.
+                pitch_hz=_optional_float(audio.get("pitch_hz")),
+                voiced_seconds=float(audio.get("voiced_seconds", 0.0)),
             ),
             asr=AsrInfo(
                 transcriber=str(asr["transcriber"]),
@@ -549,6 +563,49 @@ def _measure(samples: np.ndarray, rate: int) -> _Signal:
         clipped_ratio=float(np.count_nonzero(magnitude >= CLIP_LEVEL) / magnitude.size),
         clipped_seconds=clipped_seconds,
     )
+
+
+def _pitch(mono: np.ndarray, rate: int) -> tuple[float | None, float]:
+    """Median pitch in Hz of the voiced frames, and how many seconds are voiced.
+
+    YIN (de Cheveigné and Kawahara, 2002): a frame is voiced when its normalized
+    difference function dips below PITCH_APERIODICITY; its period is the first
+    such dip. The pitch is None when less than PITCH_MIN_VOICED_SECONDS is voiced,
+    which is too little to tell.
+    """
+    window = round(rate * PITCH_WINDOW_SECONDS)
+    hop = max(1, round(rate * FRAME_SECONDS))
+    shortest, longest = max(2, int(rate / PITCH_MAX_HZ)), int(rate / PITCH_MIN_HZ)
+    size = window + longest
+    if mono.shape[0] < size:
+        return None, 0.0
+    frames = np.lib.stride_tricks.sliding_window_view(mono.astype(np.float64), size)[::hop]
+    head = frames[:, :window]
+    loud = np.sqrt(np.mean(np.square(head), axis=1)) > 10.0 ** (SPEECH_DBFS / 20.0)
+    difference = np.empty((frames.shape[0], longest + 1))
+    difference[:, 0] = 0.0
+    for lag in range(1, longest + 1):
+        difference[:, lag] = np.sum(np.square(head - frames[:, lag:lag + window]), axis=1)
+    running = np.cumsum(difference[:, 1:], axis=1) / np.arange(1, longest + 1)
+    normalized = np.ones_like(difference)
+    np.divide(difference[:, 1:], running, out=normalized[:, 1:], where=running > 0)
+    pitches: list[float] = []
+    for row in normalized[loud]:
+        below = np.flatnonzero(row[shortest:longest] < PITCH_APERIODICITY)
+        if not below.size:
+            continue
+        lag = int(below[0]) + shortest
+        while lag + 1 < longest and row[lag + 1] < row[lag]:
+            lag += 1
+        # Parabolic interpolation around the dip refines the period.
+        before, at, after = row[lag - 1], row[lag], row[lag + 1]
+        curve = before - 2.0 * at + after
+        shift = 0.5 * (before - after) / curve if curve > 0 else 0.0
+        pitches.append(rate / (lag + float(np.clip(shift, -1.0, 1.0))))
+    voiced = len(pitches) * hop / rate
+    if voiced < PITCH_MIN_VOICED_SECONDS:
+        return None, voiced
+    return float(np.median(pitches)), voiced
 
 
 def _signal_issues(signal: _Signal) -> list[Issue]:
@@ -1445,21 +1502,32 @@ def _asr_summary(transcript: Transcript) -> tuple[float, float]:
 
 def check_take(
     audio: Path, text: str, *, transcriber: Transcriber, finish_reason: str | None = None,
+    pitch_limit_hz: float | None = None,
 ) -> CheckResult:
-    """Check the raw take at ``audio`` of ``text`` (inline tags included)."""
+    """Check the raw take at ``audio`` of ``text`` (inline tags included).
+
+    With ``pitch_limit_hz``, a take whose median pitch is above it gets a
+    ``high_pitch`` warning.
+    """
     samples, rate = _read_wav(Path(audio))
     _tagger()
     signal = _measure(samples, rate)
     expected_text, slots = _strip_tags(text)
 
     started = time.perf_counter()
+    pitch_hz, voiced_seconds = None, 0.0
     if samples.shape[0]:
         mono = _resample(samples.mean(axis=1), rate, ASR_SAMPLE_RATE)
         transcript = transcriber.transcribe(
             np.clip(mono, -1.0, 1.0).astype(np.float32), ASR_SAMPLE_RATE)
+        asr_seconds = time.perf_counter() - started
+        pitch_hz, voiced_seconds = _pitch(mono, ASR_SAMPLE_RATE)
     else:
         transcript = Transcript("")
-    asr_seconds = time.perf_counter() - started
+        asr_seconds = time.perf_counter() - started
+    stats = replace(
+        signal.stats, pitch_hz=None if pitch_hz is None else round(pitch_hz, 1),
+        voiced_seconds=round(voiced_seconds, 2))
     no_speech, logprob = _asr_summary(transcript)
     heard_text = _clean_heard(transcript.text)
     expected, heard = _analyse(expected_text), _analyse(heard_text)
@@ -1480,6 +1548,10 @@ def check_take(
         diff = comparison.diff(step_issue, text_issues, len(issues))
         issues.extend(text_issues)
     issues.extend(_signal_issues(signal))
+    if pitch_limit_hz is not None and stats.pitch_hz is not None and stats.pitch_hz > pitch_limit_hz:
+        issues.append(Issue(
+            "high_pitch", "warn",
+            f"The median pitch is {stats.pitch_hz:.0f} Hz, above the limit of {pitch_limit_hz:.0f} Hz."))
     for tag in dict.fromkeys(inline_tags(text)):
         if tag not in known_tags():
             issues.append(Issue(
@@ -1495,7 +1567,7 @@ def check_take(
         heard_kana=heard.kana,
         diff=tuple(diff),
         issues=tuple(issues),
-        audio=signal.stats,
+        audio=stats,
         asr=AsrInfo(
             transcriber=str(transcriber.name),
             seconds=round(asr_seconds, 3),

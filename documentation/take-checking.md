@@ -131,13 +131,35 @@ so a cut-off word next to a filler is still reported as missing.
 | `abrupt_end` | warn | The audio is still loud in its last 30 ms (above −35 dBFS) and speech runs to the very end, so the last sound may be cut. |
 | `clipping` | warn | More than 0.1 % of samples are at full scale; the take may sound distorted. |
 | `long_silence` | info | A pause longer than 1.2 s inside the take, or more than 1.0 s of silence at the end. |
+| `high_pitch` | warn | The take's median pitch is above the configured limit. Only reported when a [pitch limit](#pitch) is set. |
 | `unknown_tag` | info | An inline tag is not in the model's documented list and may be read aloud as text. |
 
 Each issue has a one-line explanation. Where possible it also gives the kana
 involved and the time range (in seconds) of the transcript segment that contains the
 problem, so you can jump to it while listening. Signal checks (`abrupt_end`,
-`clipping`, `long_silence`) use the raw take exactly as the Space returned it, before
-trimming and normalization for playback.
+`clipping`, `long_silence`, `high_pitch`) use the raw take exactly as the Space
+returned it, before trimming and normalization for playback.
+
+## Pitch
+
+A cloned voice can come out much higher than its reference, mostly on bright or
+excited lines. Each result records the take's median pitch in Hz (`audio.pitch_hz`),
+measured over the voiced part of the take, and how long that part is
+(`audio.voiced_seconds`). Studio shows the pitch under the take's issues.
+
+To be warned about high takes, set a limit in the configuration:
+
+```toml
+[response_check]
+pitch_limit_hz = 450
+```
+
+A take whose median pitch is above the limit gets a `high_pitch` warning. There is no
+default limit, because the right value depends on the voice. After changing it,
+recheck the takes you want judged against the new limit.
+
+Pitch needs at least 0.15 s of voiced sound. A shorter take, such as a single short
+interjection, a laugh, or a whisper, has no pitch reading and never gets the warning.
 
 ## Read the diff
 
@@ -171,4 +193,5 @@ exact kana that are missing (ぶんです).
 - English words outside the built-in list get a rough reading from their spelling,
   so a correct take of such a word can warn. Write the line in katakana if the
   warning keeps coming back.
-- The checker does not judge voice, emotion, or naturalness.
+- Apart from the median pitch, the checker does not judge voice, emotion, or
+  naturalness.

@@ -109,10 +109,15 @@ def assert_check_result(obj: Any, path: str = "check") -> None:
         _fail(f"{path}.diff", "expected segments do not rebuild expected_text")
     if "".join(s["heard"] for s in obj["diff"]) != obj["heard_text"]:
         _fail(f"{path}.diff", "heard segments do not rebuild heard_text")
+    # Results from before checker version 4 have no pitch.
     _keys(obj["audio"], f"{path}.audio",
-          {"duration", "speech_start", "speech_end", "peak_dbfs", "end_dbfs"})
+          {"duration", "speech_start", "speech_end", "peak_dbfs", "end_dbfs"},
+          frozenset({"pitch_hz", "voiced_seconds"}))
     for key in ("duration", "peak_dbfs", "end_dbfs"):
         _type(obj["audio"][key], NUMBER, f"{path}.audio.{key}")
+    if "pitch_hz" in obj["audio"]:
+        _type(obj["audio"]["pitch_hz"], NUMBER, f"{path}.audio.pitch_hz", nullable=True)
+        _type(obj["audio"]["voiced_seconds"], NUMBER, f"{path}.audio.voiced_seconds")
     for key in ("speech_start", "speech_end"):
         _type(obj["audio"][key], NUMBER, f"{path}.audio.{key}", nullable=True)
     _keys(obj["asr"], f"{path}.asr", {"transcriber", "seconds", "no_speech_prob", "avg_logprob"})

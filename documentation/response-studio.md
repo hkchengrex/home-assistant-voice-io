@@ -90,7 +90,9 @@ holds 1–32 lines and at most 64 takes. Studio sends it to the Space in calls o
 frames mean fewer lines per call. Each take is saved twice: the Space's WAV exactly as
 received (44.1 kHz, for the checker) and a playback copy whose leading silence is
 trimmed, whose silent pauses inside the line (below −70 dBFS, so a word's decay stays)
-are shortened to 0.4 s, and whose level is normalized. The ending is never cut. A
+are shortened to 0.4 s, and whose level is normalized. The copy starts 20 ms before
+the first sound above −50 dBFS, so a quiet breath, sigh or soft consonant that opens
+the line stays. The ending is never cut. A
 **long pause** in a take's check refers to the raw take, so the playback copy may no
 longer have it. A near-silent take that cannot be normalized is
 kept as it is and marked unprocessed; its check calls it silent.
@@ -111,7 +113,8 @@ an agent asks.
 
 Every Drama take is checked locally, oldest first: faster-whisper large-v3 transcribes
 the raw take, the transcript is compared with the line in kana, and the audio is
-checked for silence, clipping, an abrupt end, long pauses and the frame limit. A take
+checked for silence, clipping, an abrupt end, long pauses, the frame limit and, when a
+limit is configured, a high pitch. A take
 gets **pass**, **warn** or **fail**, a word-level diff of what was heard against the
 line, and the issues located in the line. Differences in laughs, sighs and fillers are
 shown separately and do not fail a take. See [how checking works](take-checking.md).

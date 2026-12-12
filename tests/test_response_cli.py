@@ -256,8 +256,9 @@ def env(tmp_path, monkeypatch):
         shared["opened"].append({"directory": directory, "create": create, "config": config})
         return FakeCore(shared, checker_factory=checker_factory, create=create)
 
-    def load_checker(device):
+    def load_checker(device, pitch_limit_hz=None):
         shared["loaded"].append(device)
+        shared["pitch_limit_hz"] = pitch_limit_hz
         if shared.get("checker_error"):
             raise shared["checker_error"]
         return FakeChecker(device)
@@ -802,6 +803,18 @@ def test_check_runs_queued_takes_with_the_device(env, capsys):
     assert document["takes"][0]["check_state"] == "done"
 
 
+def test_check_uses_the_configured_pitch_limit(env, capsys, tmp_path):
+    responses(env, capsys, "check")
+    assert env["pitch_limit_hz"] is None
+
+    config = tmp_path / "commands.toml"
+    config.write_text(CONFIG.read_text(encoding="utf-8") + "\n[response_check]\npitch_limit_hz = 460\n",
+                      encoding="utf-8")
+    code, _, _ = responses(env, capsys, "check", "--config", config)
+    assert code == 0
+    assert env["pitch_limit_hz"] == 460.0
+
+
 def test_check_given_takes_rechecks_finished_ones(env, capsys):
     code, document, _ = responses(env, capsys, "check", "--take", KEPT_TAKE, QUEUED_TAKE)
     assert code == 0
@@ -961,7 +974,7 @@ def test_round_trip_with_the_real_core(tmp_path, monkeypatch, capsys):
     generator, checker = FakeDramaGenerator(tmp_path / "space"), PassingChecker()
     monkeypatch.setattr(response_cli, "open_core",
                         partial(response_cli.open_core, generator_factory=lambda: generator))
-    monkeypatch.setattr(response_cli, "load_checker", lambda device: checker)
+    monkeypatch.setattr(response_cli, "load_checker", lambda device, pitch_limit_hz=None: checker)
     monkeypatch.setattr(response_cli, "WAIT_POLL_SECONDS", 0.05)
     workspace = tmp_path / "response-studio"
 
@@ -1008,7 +1021,7 @@ def test_round_trip_with_captions_per_group(tmp_path, monkeypatch, capsys):
     generator, checker = FakeDramaGenerator(tmp_path / "space"), PassingChecker()
     monkeypatch.setattr(response_cli, "open_core",
                         partial(response_cli.open_core, generator_factory=lambda: generator))
-    monkeypatch.setattr(response_cli, "load_checker", lambda device: checker)
+    monkeypatch.setattr(response_cli, "load_checker", lambda device, pitch_limit_hz=None: checker)
     monkeypatch.setattr(response_cli, "WAIT_POLL_SECONDS", 0.05)
     workspace = tmp_path / "response-studio"
 

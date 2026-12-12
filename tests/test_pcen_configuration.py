@@ -16,6 +16,19 @@ def test_invalid_config(tmp_path, field, value):
         load_config(path)
 
 
+def test_response_check_pitch_limit(tmp_path):
+    base = '[commands.example]\ndescription = "Example"\n'
+    path = tmp_path / 'commands.toml'
+    path.write_text(base)
+    assert load_config(path).response_check.pitch_limit_hz is None
+    path.write_text(base + '[response_check]\npitch_limit_hz = 460\n')
+    assert load_config(path).response_check.pitch_limit_hz == 460.0
+    for value in ('0', '-5', '"high"', 'true'):
+        path.write_text(base + f'[response_check]\npitch_limit_hz = {value}\n')
+        with pytest.raises(ValueError, match='pitch_limit_hz'):
+            load_config(path)
+
+
 def test_configured_templates_match_query_features(tmp_path):
     options = RecognizerConfig(pcen_smoothing=.1, pcen_alpha=.95).pcen_options
     samples = np.random.default_rng(3).normal(0, .1, 8000).astype(np.float32)

@@ -187,10 +187,11 @@ else:
 class _DefaultChecker:
     """faster-whisper large-v3 + ``check_take``; the model loads when this is created."""
 
-    def __init__(self, device: str) -> None:
+    def __init__(self, device: str, pitch_limit_hz: float | None = None) -> None:
         from . import take_check
 
         self._take_check = take_check
+        self.pitch_limit_hz = pitch_limit_hz
         try:
             self.transcriber = take_check.whisper_transcriber(device, cpu_threads=4)
         except CheckerUnavailable:
@@ -199,7 +200,8 @@ class _DefaultChecker:
             raise CheckerUnavailable(f"The take checker could not load ({_message(exc)}). {CHECK_INSTALL_HINT}") from exc
 
     def check(self, path: Path, text: str, finish_reason: str | None) -> Any:
-        return self._take_check.check_take(path, text, transcriber=self.transcriber, finish_reason=finish_reason)
+        return self._take_check.check_take(path, text, transcriber=self.transcriber, finish_reason=finish_reason,
+                                           pitch_limit_hz=self.pitch_limit_hz)
 
 
 class _Abandoned(Exception):
@@ -267,7 +269,8 @@ class ResponseStudio:
         self.assets_dir = Path(assets_dir).resolve()
         self.kind = kind
         self.generator_factory = generator_factory or (lambda: HuggingFaceDramaGenerator(max_attempts=1))
-        self.checker_factory = checker_factory or _DefaultChecker
+        self.checker_factory = checker_factory or (
+            lambda device: _DefaultChecker(device, config.response_check.pitch_limit_hz))
         self.heartbeat_seconds = heartbeat_seconds
         self.dead_after_seconds = dead_after_seconds
         self.poll_seconds = poll_seconds

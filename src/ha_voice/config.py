@@ -64,6 +64,14 @@ class StartPhraseConfig:
 
 
 @dataclass(frozen=True)
+class ResponseCheckConfig:
+    """Household limits for the automatic check of generated response takes."""
+
+    # A take whose median pitch is above this gets a warning; None means no limit.
+    pitch_limit_hz: float | None = None
+
+
+@dataclass(frozen=True)
 class AppConfig:
     recognizer: RecognizerConfig
     commands: dict[str, CommandConfig]
@@ -71,6 +79,7 @@ class AppConfig:
     start_phrase: StartPhraseConfig
     responses: dict[str, str]
     control_events: dict[str, str]
+    response_check: ResponseCheckConfig = ResponseCheckConfig()
 
 
 def _validate_name(value: str, field: str, *, allow_empty: bool = True) -> None:
@@ -190,6 +199,13 @@ def load_config(path: Path) -> AppConfig:
             raise ValueError(f"control_events.{route} references an unknown response group")
         control_events[route] = response
 
+    check_raw = raw.get("response_check", {})
+    pitch_limit = check_raw.get("pitch_limit_hz")
+    if pitch_limit is not None:
+        if isinstance(pitch_limit, bool) or not isinstance(pitch_limit, (int, float)) or pitch_limit <= 0:
+            raise ValueError("response_check.pitch_limit_hz must be a positive number")
+        pitch_limit = float(pitch_limit)
+
     return AppConfig(
         recognizer=recognizer,
         commands=commands,
@@ -197,4 +213,5 @@ def load_config(path: Path) -> AppConfig:
         start_phrase=start_phrase,
         responses=responses,
         control_events=control_events,
+        response_check=ResponseCheckConfig(pitch_limit_hz=pitch_limit),
     )

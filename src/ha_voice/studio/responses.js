@@ -6,7 +6,7 @@
     silent: "Silent", frame_limit: "Frame limit", missing_start: "Missing start", missing_end: "Missing end",
     missing_middle: "Missing middle", extra: "Extra words", substitute: "Different sound",
     nonverbal_dropped: "Nonverbal not heard", nonverbal_changed: "Nonverbal changed", abrupt_end: "Abrupt end",
-    clipping: "Clipping", long_silence: "Long silence", unknown_tag: "Unknown tag",
+    clipping: "Clipping", long_silence: "Long silence", unknown_tag: "Unknown tag", high_pitch: "High pitch",
   };
   const CONTROL_FIELDS = ["temperature", "top_p", "top_k", "max_frames", "seed", "takes"];
   const MAX_REFERENCES = 3;
@@ -975,6 +975,7 @@
       add(wrap, renderDiff(take, check));
       if (check.heard_text !== check.expected_text) add(wrap, h("p", {class: "heard"}, h("span", {class: "muted"}, "Heard: "), check.heard_text || "(nothing)"));
       add(wrap, issueList(take, check));
+      if (check.audio.pitch_hz != null) add(wrap, h("p", {class: "pitch muted", title: "Median pitch of the voiced part of the take"}, `Pitch: ${Math.round(check.audio.pitch_hz)} Hz`));
       parts.push(wrap);
     } else if (take.check_state === "error") {
       parts.push(h("p", {class: "check-error-text"}, take.check_error || "The check could not run."));
