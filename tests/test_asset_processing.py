@@ -20,14 +20,38 @@ def test_trim_and_normalize_preserves_internal_audio_end_and_channels() -> None:
 
     assert result.samples.ndim == 2
     assert result.samples.shape[1] == 2
-    assert 0.99 <= result.output_seconds <= 1.01
-    assert result.trim_start_seconds >= 0.49
+    # The output starts 20 ms before the speech.
+    assert np.isclose(result.trim_start_seconds, 0.48)
+    assert np.isclose(result.output_seconds, 1.02)
     assert result.trim_end_seconds == 0.0
     assert result.samples.shape[0] == samples.shape[0] - round(
         result.trim_start_seconds * sample_rate
     )
     assert np.isclose(result.speech_rms_dbfs, -18.0, atol=0.1)
     assert result.output_peak_dbfs <= -1.0
+
+
+def test_trim_and_normalize_keeps_a_quiet_opening_sound() -> None:
+    sample_rate = 16000
+    rng = np.random.default_rng(7)
+    silence = np.zeros(round(sample_rate * 0.3), dtype=np.float32)
+    # A breath at about -44 dBFS: below the speech threshold, above the onset one.
+    breath = (0.006 * rng.standard_normal(round(sample_rate * 0.2))).astype(np.float32)
+    time = np.arange(sample_rate // 2, dtype=np.float32) / sample_rate
+    word = 0.05 * np.sin(2 * np.pi * 200 * time)
+    samples = np.concatenate((silence, breath, word))
+    samples[round(sample_rate * 0.1)] = 0.2  # a click is not an opening sound
+
+    result = trim_and_normalize(samples, sample_rate)
+    speech_only = trim_and_normalize(samples, sample_rate, onset_dbfs=-38.0)
+
+    # The breath stays, with 20 ms before it; the silence and the click go.
+    assert np.isclose(result.trim_start_seconds, 0.28)
+    assert np.isclose(result.output_seconds, 0.72)
+    assert np.isclose(speech_only.trim_start_seconds, 0.48)
+    # The level is still set from the speech alone.
+    assert np.isclose(result.gain_db, speech_only.gain_db)
+    assert np.isclose(result.speech_rms_dbfs, -18.0, atol=0.1)
 
 
 def test_trim_and_normalize_respects_peak_ceiling() -> None:

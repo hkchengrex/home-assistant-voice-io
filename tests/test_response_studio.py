@@ -334,7 +334,7 @@ def test_generate_stores_raw_and_processed_takes_with_metrics(workspace):
             assert source.getframerate() == played.getframerate() == 44100
             # Leading silence trimmed, level normalized; the raw file is untouched.
             assert played.getnframes() < source.getnframes()
-        assert item["seconds"] == pytest.approx(.5, abs=.02)
+        assert item["seconds"] == pytest.approx(.52, abs=.02)   # the sound and 20 ms before it
     assert {path for path, _, _ in checker.checked} == {
         studio.directory / "candidates" / f"{t['id']}.raw.wav" for t in takes}
     assert len({t["generation"]["seed"] for t in takes}) == 6

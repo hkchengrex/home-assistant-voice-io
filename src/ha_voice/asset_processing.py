@@ -34,14 +34,19 @@ def trim_and_normalize(
     sample_rate: int,
     *,
     silence_dbfs: float = -38.0,
+    onset_dbfs: float = -50.0,
     target_speech_rms_dbfs: float = -18.0,
     peak_dbfs: float = -1.0,
     frame_ms: int = 10,
-    padding_ms: int = 0,
+    padding_ms: int = 20,
     max_pause_seconds: float | None = None,
     pause_dbfs: float = -70.0,
 ) -> ProcessingResult:
     """Trim only leading silence and normalize gated speech RMS.
+
+    Speech is audio above ``silence_dbfs``. A quieter opening sound before it (a
+    breath, a sigh, a soft consonant) is kept: the output starts ``padding_ms``
+    before the first sustained audio above ``onset_dbfs``.
 
     With ``max_pause_seconds``, each silence inside the line (frames below
     ``pause_dbfs``, far quieter than the trim threshold so a word's decay stays)
@@ -66,18 +71,26 @@ def trim_and_normalize(
     if active.size == 0:
         raise ValueError("WAV contains no audio above the silence threshold")
 
-    active_mask = frame_rms >= 10.0 ** (silence_dbfs / 20.0)
     onset_window_frames = max(1, round(50 / frame_ms))
-    sustained = np.convolve(
-        active_mask.astype(np.int16),
-        np.ones(onset_window_frames, dtype=np.int16),
-        mode="valid",
-    )
-    onset_candidates = np.flatnonzero(sustained >= max(1, onset_window_frames - 1))
-    speech_start_frame = int(onset_candidates[0]) if onset_candidates.size else int(active[0])
-    speech_start = speech_start_frame * frame_length
+
+    def first_sustained(threshold_dbfs: float) -> int | None:
+        """The first frame from which nearly all of the next 50 ms is above the threshold."""
+        mask = frame_rms >= 10.0 ** (threshold_dbfs / 20.0)
+        sustained = np.convolve(
+            mask.astype(np.int16), np.ones(onset_window_frames, dtype=np.int16), mode="valid",
+        )
+        candidates = np.flatnonzero(sustained >= max(1, onset_window_frames - 1))
+        # A window may open on a quiet frame; the sound starts at its first loud one.
+        return int(np.flatnonzero(mask[candidates[0]:])[0] + candidates[0]) if candidates.size else None
+
+    speech_start_frame = first_sustained(silence_dbfs)
+    if speech_start_frame is None:
+        speech_start_frame = int(active[0])
+    # A click or a single noisy frame is not an opening sound; sustained quiet audio is.
+    onset_frame = first_sustained(min(onset_dbfs, silence_dbfs))
+    start_frame = speech_start_frame if onset_frame is None else min(onset_frame, speech_start_frame)
     padding = round(sample_rate * padding_ms / 1000)
-    output_start = max(0, speech_start - padding)
+    output_start = max(0, start_frame * frame_length - padding)
     # The ending is intentionally inviolate. Generated response lines may finish
     # quietly, and an energy gate cannot safely distinguish that from silence.
     output_end = source.shape[0]
