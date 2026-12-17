@@ -1,6 +1,7 @@
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime
 import json
 
 import numpy as np
@@ -427,6 +428,30 @@ def test_near_misses_expire_and_are_capped_per_wake(tmp_path, config, monkeypatc
     # Saved near misses are consumed; a later wake does not save them again.
     queue.capture(_samples(), _start_result())
     assert len([event for event in queue.list_events() if event.get("auto_capture")]) == 3
+
+
+def test_captures_at_the_same_instant_get_distinct_ordered_ids(tmp_path, config, monkeypatch):
+    # A coarse clock (Windows ticks about every 16 ms) repeats the same time.
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 2, 3, 4, 5, 678900, tzinfo=tz)
+
+    monkeypatch.setattr("ha_voice.diagnostics.datetime", FrozenClock)
+    queue = TriggerCaptureQueue(tmp_path, sample_rate=16000, config=config)
+    queue.capture(_samples(), _wake_attempt(config))
+    queue.capture(_samples(), _wake_attempt(config))
+
+    first = queue.capture(_samples(), _start_result())
+    second = queue.capture(_samples(), _start_result())
+
+    events = queue.list_events()
+    assert len({event["id"] for event in events}) == len(events) == 4
+    attempts = [event for event in events if event.get("auto_capture")]
+    assert len(attempts) == 2
+    assert all(event["auto_capture"]["wake_event"] == first for event in attempts)
+    assert all(event["id"] < first for event in attempts)
+    assert first < second
 
 
 def test_pause_reset_closes_pending_diagnostic(tmp_path, config):

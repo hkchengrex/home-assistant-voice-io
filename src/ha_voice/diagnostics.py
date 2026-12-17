@@ -290,19 +290,19 @@ class TriggerCaptureQueue:
     def _write_metadata(cls, event_dir: Path, metadata: dict[str, Any]) -> None:
         cls._write_json(event_dir / "metadata.json", metadata)
 
-    def _new_event_id_locked(self) -> str:
-        now = datetime.now(timezone.utc)
-        while True:
-            event_id = now.strftime("%Y%m%dT%H%M%S%fZ")
-            if not (self.root / event_id).exists():
-                return event_id
-            now = datetime.now(timezone.utc)
+    def _new_event_dir_locked(self, when: datetime | None = None, after: str = "") -> Path:
+        """Create the folder of a new event at ``when`` (now by default).
 
-    def _event_id_at_locked(self, when: datetime) -> str:
+        Its name is the event id. A coarse clock gives events saved in quick
+        succession the same time, so the id moves on by microseconds until it is
+        free and sorts after ``after``.
+        """
+        when = when or datetime.now(timezone.utc)
         while True:
-            event_id = when.strftime("%Y%m%dT%H%M%S%fZ")
-            if not (self.root / event_id).exists():
-                return event_id
+            event_dir = self.root / when.strftime("%Y%m%dT%H%M%S%fZ")
+            if event_dir.name > after and not event_dir.exists():
+                event_dir.mkdir(parents=True)
+                return event_dir
             when += timedelta(microseconds=1)
 
     def _is_near_miss(self, result: dict[str, Any]) -> bool:
@@ -321,15 +321,18 @@ class TriggerCaptureQueue:
         return (isinstance(score, (int, float)) and math.isfinite(score)
                 and score <= settings.max_distance + NEAR_MISS_DISTANCE_SLACK)
 
-    def _save_near_misses_locked(self, wake_event_id: str) -> None:
-        """Save recent near-miss attempts that preceded an accepted wake."""
+    def _new_wake_event_dir_locked(self) -> Path:
+        """Create an accepted wake's folder, saving the recent near misses that preceded it."""
         now = time.monotonic()
         recent = [miss for miss in self._near_misses if now - miss[0] <= NEAR_MISS_WINDOW_SECONDS]
         self._near_misses.clear()
-        for heard_at, created_at, samples, result in recent[-NEAR_MISS_LIMIT_PER_WAKE:]:
-            event_id = self._event_id_at_locked(created_at)
-            event_dir = self.root / event_id
-            event_dir.mkdir(parents=True)
+        recent = recent[-NEAR_MISS_LIMIT_PER_WAKE:]
+        # The attempts came first, so their ids sort before the wake's.
+        attempt_dirs = [self._new_event_dir_locked(created_at) for _, created_at, _, _ in recent]
+        wake_dir = self._new_event_dir_locked(after=max((path.name for path in attempt_dirs), default=""))
+        wake_event_id = wake_dir.name
+        for event_dir, (heard_at, created_at, samples, result) in zip(attempt_dirs, recent):
+            event_id = event_dir.name
             save_wav(event_dir / "attempt.wav", Audio(samples, self.sample_rate))
             self._write_metadata(event_dir, {"id": event_id,
                 "created_at": created_at.isoformat(),
@@ -337,6 +340,7 @@ class TriggerCaptureQueue:
                 "attempt": _result_metadata(result, "attempt.wav", self.config),
                 "auto_capture": {"reason": "preceded_accepted_wake", "wake_event": wake_event_id,
                                  "seconds_before_wake": round(now - heard_at, 2)}})
+        return wake_dir
 
     def capture(self, samples: np.ndarray, result: dict[str, Any]) -> str | None:
         """Capture an accepted Start or attach the following command."""
@@ -350,9 +354,8 @@ class TriggerCaptureQueue:
                         self._near_misses.append((time.monotonic(), datetime.now(timezone.utc),
                                                   np.array(samples, dtype=np.float32), dict(result)))
                     return None
-                event_id = self._new_event_id_locked()
-                event_dir = self.root / event_id
-                event_dir.mkdir(parents=True)
+                event_dir = self._new_event_dir_locked()
+                event_id = event_dir.name
                 save_wav(event_dir / "attempt.wav", Audio(np.asarray(samples, dtype=np.float32), self.sample_rate))
                 self._write_metadata(event_dir, {"id": event_id,
                     "created_at": datetime.now(timezone.utc).isoformat(),
@@ -363,10 +366,8 @@ class TriggerCaptureQueue:
         if kind == "start_phrase" and result.get("accepted"):
             with self._lock:
                 self._close_pending_locked()
-                event_id = self._new_event_id_locked()
-                self._save_near_misses_locked(event_id)
-                event_dir = self.root / event_id
-                event_dir.mkdir(parents=True)
+                event_dir = self._new_wake_event_dir_locked()
+                event_id = event_dir.name
                 save_wav(
                     event_dir / "start.wav",
                     Audio(np.asarray(samples, dtype=np.float32), self.sample_rate),
