@@ -92,7 +92,10 @@ received (44.1 kHz, for the checker) and a playback copy whose leading silence i
 trimmed, whose silent pauses inside the line (below −70 dBFS, so a word's decay stays)
 are shortened to 0.4 s, and whose level is normalized. The copy starts 20 ms before
 the first sound above −50 dBFS, so a quiet breath, sigh or soft consonant that opens
-the line stays. The ending is never cut. A
+the line stays. The ending is never cut. The level is set from the speech as a small
+speaker plays it: its RMS above a 400 Hz high-pass is brought to −21 dBFS (never
+lifting the peak above −1 dBFS), so a low hum plays as loud as a bright word. The
+audio itself is not filtered. A
 **long pause** in a take's check refers to the raw take, so the playback copy may no
 longer have it. A near-silent take that cannot be normalized is
 kept as it is and marked unprocessed; its check calls it silent.

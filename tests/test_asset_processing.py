@@ -27,7 +27,7 @@ def test_trim_and_normalize_preserves_internal_audio_end_and_channels() -> None:
     assert result.samples.shape[0] == samples.shape[0] - round(
         result.trim_start_seconds * sample_rate
     )
-    assert np.isclose(result.speech_rms_dbfs, -18.0, atol=0.1)
+    assert np.isclose(result.speech_level_dbfs, -21.0, atol=0.1)
     assert result.output_peak_dbfs <= -1.0
 
 
@@ -51,7 +51,30 @@ def test_trim_and_normalize_keeps_a_quiet_opening_sound() -> None:
     assert np.isclose(speech_only.trim_start_seconds, 0.48)
     # The level is still set from the speech alone.
     assert np.isclose(result.gain_db, speech_only.gain_db)
-    assert np.isclose(result.speech_rms_dbfs, -18.0, atol=0.1)
+    assert np.isclose(result.speech_level_dbfs, -21.0, atol=0.1)
+
+
+def test_trim_and_normalize_levels_what_a_small_speaker_plays() -> None:
+    sample_rate = 16000
+    time = np.arange(sample_rate, dtype=np.float32) / sample_rate
+    hum = 0.05 * np.sin(2 * np.pi * 200 * time)
+    word = 0.05 * np.sin(2 * np.pi * 2000 * time)
+
+    def rms_dbfs(samples: np.ndarray) -> float:
+        return float(20 * np.log10(np.sqrt(np.mean(np.square(samples)))))
+
+    low, bright = trim_and_normalize(hum, sample_rate), trim_and_normalize(word, sample_rate)
+    full_band = trim_and_normalize(hum, sample_rate, weighting_highpass_hz=0.0)
+
+    # Above 400 Hz the bright word passes whole; the hum is about 12 dB down, so
+    # it gets that much more gain to play as loud.
+    assert np.isclose(rms_dbfs(bright.samples), -21.0, atol=0.1)
+    assert np.isclose(low.gain_db - bright.gain_db, 12.3, atol=0.2)
+    assert np.isclose(low.speech_level_dbfs, bright.speech_level_dbfs, atol=0.1)
+    # Without the weighting, the target is the plain speech RMS.
+    assert np.isclose(rms_dbfs(full_band.samples), -21.0, atol=0.1)
+    # The gain alone changes: the audio is not filtered.
+    assert np.allclose(low.samples / low.samples[100], hum / hum[100], atol=1e-4)
 
 
 def test_trim_and_normalize_respects_peak_ceiling() -> None:

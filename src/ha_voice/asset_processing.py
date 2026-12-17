@@ -20,7 +20,7 @@ class ProcessingResult:
     trim_start_seconds: float
     trim_end_seconds: float
     gain_db: float
-    speech_rms_dbfs: float
+    speech_level_dbfs: float
     output_peak_dbfs: float
     pause_cut_seconds: float = 0.0
 
@@ -29,22 +29,43 @@ def _dbfs(value: float) -> float:
     return float(20.0 * np.log10(max(value, 1e-12)))
 
 
+def _speaker_weighted(samples: np.ndarray, sample_rate: int, highpass_hz: float) -> np.ndarray:
+    """``samples`` ([frames, channels]) as a small speaker reproduces them.
+
+    A zero-phase second-order Butterworth high-pass, applied to the spectrum. It
+    is used for measuring only; the output audio is never filtered.
+    """
+    if highpass_hz <= 0.0:
+        return samples
+    spectrum = np.fft.rfft(samples, axis=0)
+    frequency = np.fft.rfftfreq(samples.shape[0], 1.0 / sample_rate)
+    response = np.zeros_like(frequency)
+    response[1:] = 1.0 / np.sqrt(1.0 + (highpass_hz / frequency[1:]) ** 4)
+    return np.fft.irfft(spectrum * response[:, np.newaxis], n=samples.shape[0], axis=0)
+
+
 def trim_and_normalize(
     samples: np.ndarray,
     sample_rate: int,
     *,
     silence_dbfs: float = -38.0,
     onset_dbfs: float = -50.0,
-    target_speech_rms_dbfs: float = -18.0,
+    target_speech_dbfs: float = -21.0,
+    weighting_highpass_hz: float = 400.0,
     peak_dbfs: float = -1.0,
     frame_ms: int = 10,
     padding_ms: int = 20,
     max_pause_seconds: float | None = None,
     pause_dbfs: float = -70.0,
 ) -> ProcessingResult:
-    """Trim only leading silence and normalize gated speech RMS.
+    """Trim only leading silence and normalize the speaker-weighted speech level.
 
-    Speech is audio above ``silence_dbfs``. A quieter opening sound before it (a
+    Speech is audio above ``silence_dbfs``. Its level is the RMS of those frames
+    after a high-pass at ``weighting_highpass_hz``, so a low hum and a bright word
+    play equally loud on a small speaker that reproduces little below it; 0
+    measures the full band. The gain never lifts the peak above ``peak_dbfs``.
+
+    A quieter opening sound before the speech (a
     breath, a sigh, a soft consonant) is kept: the output starts ``padding_ms``
     before the first sustained audio above ``onset_dbfs``.
 
@@ -101,10 +122,10 @@ def trim_and_normalize(
             trimmed, frame_length, keep=round(sample_rate * max_pause_seconds), floor=10.0 ** (pause_dbfs / 20.0),
         )
 
-    active_samples = frames[active]
-    speech_rms = float(np.sqrt(np.mean(active_samples * active_samples) + 1e-12))
-    target_rms = 10.0 ** (target_speech_rms_dbfs / 20.0)
-    desired_gain = target_rms / speech_rms
+    weighted = _speaker_weighted(padded, sample_rate, weighting_highpass_hz)
+    active_samples = weighted.reshape(frames.shape)[active]
+    speech_level = float(np.sqrt(np.mean(active_samples * active_samples) + 1e-12))
+    desired_gain = 10.0 ** (target_speech_dbfs / 20.0) / speech_level
     source_peak = float(np.max(np.abs(trimmed)))
     peak_limit = 10.0 ** (peak_dbfs / 20.0)
     peak_gain = peak_limit / max(source_peak, 1e-12)
@@ -122,7 +143,7 @@ def trim_and_normalize(
         trim_start_seconds=output_start / sample_rate,
         trim_end_seconds=(source.shape[0] - output_end) / sample_rate,
         gain_db=_dbfs(gain),
-        speech_rms_dbfs=_dbfs(speech_rms * gain),
+        speech_level_dbfs=_dbfs(speech_level * gain),
         output_peak_dbfs=_dbfs(output_peak),
         pause_cut_seconds=pause_cut / sample_rate,
     )
@@ -250,7 +271,7 @@ def main() -> None:
         print(
             f"{path.name}: {result.input_seconds:.2f}s -> "
             f"{result.output_seconds:.2f}s, gain={result.gain_db:+.1f}dB, "
-            f"speech={result.speech_rms_dbfs:.1f}dBFS, "
+            f"speech={result.speech_level_dbfs:.1f}dBFS, "
             f"peak={result.output_peak_dbfs:.1f}dBFS"
         )
 
