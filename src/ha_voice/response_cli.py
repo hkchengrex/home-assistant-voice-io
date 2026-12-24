@@ -266,7 +266,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                       help="retry the unfinished lines of a failed, interrupted or cancelled job")
     controls = generate.add_argument_group("controls (omitted ones use the built-in defaults)")
     controls.add_argument("--reference", type=_hex32, nargs="+", action="extend", metavar="ID",
-                          help="0-3 reference ids, in order")
+                          help="up to 3 reference ids, sent to the Hugging Face Space in order")
     controls.add_argument("--caption", help="voice and style description (no square brackets) for every "
                           "line without a --group-caption or --line-caption")
     controls.add_argument("--group-caption", nargs=2, action="append", metavar=("GROUP", "CAPTION"),
@@ -280,8 +280,6 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     controls.add_argument("--seed", type=int, help="-1 random; a fixed seed S gives line i seed S + i")
     controls.add_argument("--takes", type=int, help="takes per line (default 1)")
     run_options = generate.add_argument_group("running")
-    run_options.add_argument("--confirm-upload", action="store_true",
-                             help="confirm the reference voices may be sent to the Hugging Face Space")
     run_options.add_argument("--no-check", action="store_true",
                              help="leave takes unchecked (queued for Studio or a later `check`)")
     run_options.add_argument("--device", choices=ASR_DEVICES, default="cpu", help="checker device")
@@ -545,8 +543,8 @@ def _caption_flags(args: argparse.Namespace) -> dict[str, dict[str, str]]:
     return result
 
 
-def _generate_request(session: _Session) -> tuple[dict[str, Any], list[str]]:
-    """The core ``generate`` body and the reference ids it will upload."""
+def _generate_request(session: _Session) -> dict[str, Any]:
+    """Build the generation request for the workspace."""
     args = session.args
     modes = [name for name, given in (
         ("--text/--text-file/--phrase", bool(args.text or args.text_file or args.phrase)),
@@ -569,8 +567,7 @@ def _generate_request(session: _Session) -> tuple[dict[str, Any], list[str]]:
     captions = _caption_flags(args)
     if args.retry and (overrides or captions):
         raise UsageError("--retry reuses the job's own controls and captions; drop the control flags.")
-    body: dict[str, Any] = {"request_id": args.request_id or uuid4().hex,
-                            "consent_to_upload": True, "save_controls": False, **captions}
+    body: dict[str, Any] = {"request_id": args.request_id or uuid4().hex, "save_controls": False, **captions}
     if fresh_seeds and args.caption is None:
         # Each new take keeps the caption of the take it replaces or varies, unless
         # --caption (or a group or line caption) says otherwise.
@@ -592,8 +589,7 @@ def _generate_request(session: _Session) -> tuple[dict[str, Any], list[str]]:
         if overrides:
             body["controls"] = controls
     elif args.retry:
-        job = _find(state["jobs"], args.retry, "job")
-        controls = {"reference_ids": [ref["id"] for ref in (job.get("controls") or {}).get("references", [])]}
+        _find(state["jobs"], args.retry, "job")
         body["retry_job_id"] = args.retry
     else:
         controls = {**_default_controls(), **overrides}
@@ -613,7 +609,7 @@ def _generate_request(session: _Session) -> tuple[dict[str, Any], list[str]]:
             _warn_tags(texts)
             body.update(texts=texts, group=args.group)
         body["controls"] = controls
-    return body, list(controls.get("reference_ids", []))
+    return body
 
 
 def _job_progress(state: dict[str, Any], job_id: str) -> str:
@@ -662,12 +658,7 @@ def _job_result(session: _Session, job_id: str) -> dict[str, Any]:
 
 def _generate(session: _Session) -> dict[str, Any]:
     args = session.args
-    body, reference_ids = _generate_request(session)
-    if reference_ids and not args.confirm_upload:
-        raise UsageError(
-            f"This run uploads {len(reference_ids)} reference voice(s) to the Hugging Face Space. "
-            "Add --confirm-upload only after the user has confirmed the speaker agreed."
-        )
+    body = _generate_request(session)
     checks = not args.no_check
     if checks:
         _progress(f"Loading the take checker on {args.device} ...")

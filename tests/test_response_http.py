@@ -132,7 +132,7 @@ def test_http_references_lines_generate_review_publish(server):
     assert status == 200 and phrase["ok"] and phrase["unknown_tags"] == []
     phrase_id = phrase["phrase"]["id"]
     assert request(server, "/api/responses/archive", {"id": phrase_id, "archived": False})[1]["ok"]
-    payload = {"request_id": uuid4().hex, "consent_to_upload": True, "save_controls": True,
+    payload = {"request_id": uuid4().hex, "save_controls": True,
                "controls": controls(reference_ids=[reference["id"]], caption="明るい声", takes=2),
                "phrase_ids": [phrase_id]}
     status, generated, _ = request(server, "/api/responses/generate", payload)
@@ -169,7 +169,7 @@ def test_http_references_lines_generate_review_publish(server):
     assert request(server, "/api/responses/unpublish", {"id": chosen})[0] == 200
     assert not list(server.assets_dir.glob("*.wav"))
     assert studio.audio_path(chosen).exists()
-    like = {"request_id": uuid4().hex, "consent_to_upload": True, "like_candidate_id": chosen, "takes": 1}
+    like = {"request_id": uuid4().hex, "like_candidate_id": chosen, "takes": 1}
     status, varied, _ = request(server, "/api/responses/generate", like)
     assert status == 202 and varied["job"]["controls"]["seed"] == -1
     status, cancelled, _ = request(server, "/api/responses/cancel", {"job_id": varied["job"]["id"]})
@@ -178,7 +178,7 @@ def test_http_references_lines_generate_review_publish(server):
     assert request(server, "/api/responses/audio/../secret")[0] == 400
     assert request(server, f"/api/responses/audio/{uuid4().hex}")[0] == 400
     assert request(server, "/api/responses/generate", {**payload, "request_id": uuid4().hex,
-                                                       "consent_to_upload": False})[0] == 400
+                                                       "controls": controls(reference_ids=[uuid4().hex])})[0] == 400
     state(server)
 
 
@@ -188,7 +188,7 @@ def test_http_generate_with_captions_per_group(server):
         status, phrase, _ = request(server, "/api/responses/phrases", {"group": group, "text": text})
         assert status == 200
         lines[group] = phrase["phrase"]["id"]
-    payload = {"request_id": uuid4().hex, "consent_to_upload": True, "controls": controls(caption="既定"),
+    payload = {"request_id": uuid4().hex, "controls": controls(caption="既定"),
                "phrase_ids": list(lines.values()), "group_captions": {"welcome": "明るい声"},
                "line_captions": {lines["bye"]: ""}}
     for change in ({"group_captions": {"morning": "x"}}, {"group_captions": {"welcome": "[x]"}},
@@ -206,7 +206,7 @@ def test_http_generate_with_captions_per_group(server):
     assert stored["controls"]["caption"] == "既定" and stored["controls"]["captions"] == ["明るい声", ""]
     # Studio's buttons send no controls: each take keeps its caption.
     status, retried, _ = request(server, "/api/responses/generate", {
-        "request_id": uuid4().hex, "consent_to_upload": True, "candidate_ids": [t["id"] for t in takes]})
+        "request_id": uuid4().hex, "candidate_ids": [t["id"] for t in takes]})
     assert status == 202 and retried["job"]["controls"]["captions"] == ["明るい声", ""]
     server.response_workspace().wait(retried["job"]["id"], timeout=20)
     assert "controls.captions" in (Path(studio_server.__file__).parent / "studio" / "responses.js").read_text(

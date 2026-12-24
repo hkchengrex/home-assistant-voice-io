@@ -14,9 +14,8 @@ the user.
 
 - **Never publish.** The CLI has no publish command on purpose. Putting a take into
   playback is the user's decision, made in Studio.
-- **Never upload a reference voice without the user's permission.** A run that uses
-  references sends their audio to the Hugging Face Space and needs `--confirm-upload`.
-  Add that flag only after the user has told you the speaker agreed.
+- Generation sends the lines, captions and any selected references and their
+  transcripts to the configured Hugging Face Space.
 - **Always pass the user's workspace** with `--response-workspace`. There is no default,
   so you cannot end up in a different workspace from the user's Studio by accident. Ask
   the user for the path if you don't know it. Do not pass `--create-workspace` unless
@@ -83,7 +82,7 @@ form; the CLI never uses it), `checker`, `jobs` and `takes`. Archived lines and
 references are hidden unless you add `--include-archived`. Narrow the output with
 `--group lights_on`, `--job JOB_ID` or `--take TAKE_ID TAKE_ID_2`.
 
-### 2. Add references (only with permission)
+### 2. Add references
 
 A reference is a 1–20 second clip of the target speaker with its exact transcript
 (at most 300 characters). It is converted and stored locally; nothing is uploaded yet.
@@ -146,7 +145,7 @@ their final state.
 voice-io --config voice-data/commands.toml responses generate --group lights_on \
   --text "電気をつけますね。" "[優しく]はい、つけました。" \
   --reference REFERENCE_ID --caption "落ち着いた優しい女性の声" --takes 2 \
-  --confirm-upload --request-id REQUEST_ID \
+  --request-id REQUEST_ID \
   --response-workspace voice-data/response-studio --json
 ```
 
@@ -170,7 +169,7 @@ The resolved controls are in `job.controls` and in every take's `settings`.
 
 | Flag | Default | Range and meaning |
 | --- | --- | --- |
-| `--reference ID …` | none | 0–3 references, sent in this order; needs `--confirm-upload` |
+| `--reference ID …` | none | 0–3 references, sent in this order |
 | `--caption` | empty | voice and style description, at most 300 characters, no square brackets; for every line without a group or line caption |
 | `--group-caption GROUP CAPTION` | none | the caption of that group's lines; repeat once per group |
 | `--line-caption LINE_ID CAPTION` | none | the caption of that line, over its group's; repeat once per line |
@@ -213,7 +212,7 @@ voice-io --config voice-data/commands.toml responses generate \
   --group-caption lights_on "落ち着いた優しい若い女性の声。" \
   --group-caption bye "明るく親しみやすい若い女性の声。自然で軽やかな話し方。" \
   --reference REFERENCE_ID REFERENCE_ID_2 REFERENCE_ID_3 --seed 100 --takes 1 \
-  --confirm-upload --response-workspace voice-data/response-studio --json
+  --response-workspace voice-data/response-studio --json
 ```
 
 The fixed seed counts across the whole job: the i-th take gets seed 100 + i whichever
@@ -275,7 +274,7 @@ controls (add flags to change some of them, such as a larger `--max-frames` afte
 
 ```shell
 voice-io --config voice-data/commands.toml responses generate --replace-failed JOB_ID \
-  --confirm-upload --response-workspace voice-data/response-studio --json
+  --response-workspace voice-data/response-studio --json
 ```
 
 The new takes have `replaces` set to the take they replace; the old take gets
@@ -327,13 +326,13 @@ take unless you give a caption flag):
 
 ```shell
 voice-io --config voice-data/commands.toml responses generate --like TAKE_ID --takes 3 \
-  --confirm-upload --response-workspace voice-data/response-studio --json
+  --response-workspace voice-data/response-studio --json
 ```
 
 ```shell
 voice-io --config voice-data/commands.toml responses generate --replace TAKE_ID TAKE_ID_2 \
   --reference REFERENCE_ID --caption "ゆっくり話す落ち着いた声" --temperature 0.8 \
-  --confirm-upload --response-workspace voice-data/response-studio --json
+  --response-workspace voice-data/response-studio --json
 ```
 
 Then go back to step 5.

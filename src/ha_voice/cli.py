@@ -99,7 +99,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     clone.add_argument("--batch-size", type=int, default=4, help="GPU batch size for --text-file (1–8)")
     clone.add_argument("--batch-api-name", default="/clone_batch")
-    clone.add_argument("--reference", type=_project_path, required=True)
+    clone.add_argument("--reference", type=_project_path, required=True,
+                       help="reference recording sent to the Hugging Face Space")
     clone.add_argument("--reference-text", default="")
     clone.add_argument("--language", default="Auto")
     clone.add_argument("--instruct", default="")
@@ -121,11 +122,6 @@ def _parser() -> argparse.ArgumentParser:
         default="HF_TOKEN",
         help="environment variable containing an optional Hugging Face token",
     )
-    clone.add_argument(
-        "--confirm-upload",
-        action="store_true",
-        help="confirm that the reference voice may be uploaded to the Space",
-    )
 
     drama = subparsers.add_parser(
         "drama-generate",
@@ -143,7 +139,7 @@ def _parser() -> argparse.ArgumentParser:
     drama.add_argument("--output-dir", type=_project_path)
     drama.add_argument(
         "--reference", type=_project_path, action="append", default=[],
-        help="reference clip of the target speaker (repeat up to 3 times)",
+        help="reference recording sent to the Hugging Face Space (repeat up to 3 times)",
     )
     drama.add_argument(
         "--reference-text", action="append", default=[],
@@ -169,10 +165,6 @@ def _parser() -> argparse.ArgumentParser:
     drama.add_argument(
         "--token-env", default="HF_TOKEN",
         help="environment variable containing an optional Hugging Face token",
-    )
-    drama.add_argument(
-        "--confirm-upload", action="store_true",
-        help="confirm that the reference voice may be uploaded to the Space",
     )
 
     response_cli.add_parser(subparsers)
@@ -628,11 +620,6 @@ def _drama_generate(args: argparse.Namespace) -> None:
         raise SystemExit("--output-dir is required")
     if len(args.reference) != len(args.reference_text):
         raise SystemExit("Give one --reference-text for each --reference, in the same order.")
-    if args.reference and not args.confirm_upload:
-        raise SystemExit(
-            "Add --confirm-upload after confirming the reference voice may be "
-            "sent to the Hugging Face Space."
-        )
     token = os.environ.get(args.token_env) if args.token_env else None
     try:
         texts = (
@@ -657,7 +644,6 @@ def _drama_generate(args: argparse.Namespace) -> None:
                 caption=args.caption, temperature=args.temperature, top_p=args.top_p,
                 top_k=args.top_k, max_frames=args.max_frames, seed=args.seed,
             ),
-            consent_to_upload=args.confirm_upload,
             quiet_ending=args.quiet_ending,
         )
         output = args.output_dir
@@ -743,11 +729,6 @@ def main(
     config = _load_app_config(config_path)
 
     if args.subcommand == "clone-response":
-        if not args.confirm_upload:
-            raise SystemExit(
-                "Add --confirm-upload after confirming the reference voice may be "
-                "sent to the Hugging Face Space."
-            )
         response_prefix = config.responses.get(args.response)
         if response_prefix is None:
             choices = ", ".join(sorted(config.responses)) or "none configured"
@@ -780,7 +761,6 @@ def main(
                     speed=args.speed,
                     duration=args.duration,
                 ),
-                consent_to_upload=args.confirm_upload,
             )
             if texts is not None:
                 result = cloner.clone_batch_to_library(

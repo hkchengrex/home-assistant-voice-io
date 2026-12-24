@@ -247,7 +247,6 @@ class HuggingFaceSpaceVoiceCloner:
         response_prefix: str,
         settings: CloneSettings | None = None,
         batch_size: int = 4,
-        consent_to_upload: bool = False,
     ) -> BatchCloneResult:
         """Generate up to eight variations in one request, then publish the group.
 
@@ -260,7 +259,7 @@ class HuggingFaceSpaceVoiceCloner:
             raise ValueError("response_prefix contains unsupported characters")
         generated = self.generate_batch(
             texts=texts, reference_audio=reference_audio, settings=settings,
-            batch_size=batch_size, consent_to_upload=consent_to_upload,
+            batch_size=batch_size,
         )
         try:
             paths, published = _publish_batch(
@@ -273,11 +272,8 @@ class HuggingFaceSpaceVoiceCloner:
     def generate_batch(
         self, *, texts: Sequence[str], reference_audio: Path,
         settings: CloneSettings | None = None, batch_size: int = 4,
-        consent_to_upload: bool = False,
     ) -> GeneratedBatch:
         """Download candidate clips without publishing them to a playback library."""
-        if not consent_to_upload:
-            raise ValueError("Uploading reference voice audio requires explicit consent")
         if isinstance(texts, (str, bytes)) or not 1 <= len(texts) <= 8:
             raise ValueError("texts must contain 1–8 strings")
         if any(not isinstance(text, str) or not text.strip() for text in texts):
@@ -325,13 +321,8 @@ class HuggingFaceSpaceVoiceCloner:
         assets_dir: Path,
         response_prefix: str,
         settings: CloneSettings | None = None,
-        consent_to_upload: bool = False,
     ) -> CloneResult:
         """Upload a reference, generate one clip, and publish its response group."""
-        if not consent_to_upload:
-            raise ValueError(
-                "Uploading reference voice audio requires explicit consent"
-            )
         if not text.strip():
             raise ValueError("text cannot be empty")
         if not _SAFE_GROUP.fullmatch(response_prefix):

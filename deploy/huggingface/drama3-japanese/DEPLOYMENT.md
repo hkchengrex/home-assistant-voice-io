@@ -185,7 +185,7 @@ and is skipped without them; its kernel tests also need CUDA and Triton.
 
 ```powershell
 voice-io drama-generate --text-file lines.txt --output-dir drama-candidates `
-  --reference ref.wav --reference-text "exact transcript" --confirm-upload
+  --reference ref.wav --reference-text "exact transcript"
 ```
 
 This only downloads candidates and a JSON report for review; it never publishes to

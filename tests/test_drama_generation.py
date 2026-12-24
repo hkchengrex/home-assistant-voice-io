@@ -53,7 +53,6 @@ def test_batch_sends_texts_settings_and_padded_reference_slots(tmp_path):
         references=[DramaReference(reference, " 書き起こし ")],
         settings=DramaSettings(caption=" 優しく ", temperature=0.8, top_p=0.95, top_k=40,
                                max_frames=256, seed=5),
-        consent_to_upload=True,
     )
     args, kwargs = client.calls[0]
     assert kwargs == {"api_name": "/synthesize_batch"}
@@ -72,22 +71,20 @@ def test_quiet_ending_is_sent_only_to_turn_it_off(tmp_path):
     assert client.calls[1][0][13:] == (False,)
 
 
-def test_references_require_consent_and_transcripts(tmp_path):
+def test_references_require_transcripts_and_respect_limit(tmp_path):
     reference = _wav(tmp_path / "ref.wav")
     generator = _generator(FakeClient())
-    with pytest.raises(ValueError, match="consent"):
-        generator.generate_batch(texts=["一"], references=[DramaReference(reference, "t")])
     with pytest.raises(ValueError, match="transcript"):
         generator.generate_batch(
-            texts=["一"], references=[DramaReference(reference, " ")], consent_to_upload=True,
+            texts=["一"], references=[DramaReference(reference, " ")],
         )
     with pytest.raises(ValueError, match="at most 3"):
         generator.generate_batch(
-            texts=["一"], references=[DramaReference(reference, "t")] * 4, consent_to_upload=True,
+            texts=["一"], references=[DramaReference(reference, "t")] * 4,
         )
 
 
-def test_caption_only_generation_needs_no_upload_consent(tmp_path):
+def test_caption_only_generation_sends_no_references(tmp_path):
     client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))]))
     _generator(client).generate_batch(texts=["一"], settings=DramaSettings(caption="落ち着いた声"))
     assert client.calls[0][0][7:] == (None, "", None, "", None, "")
@@ -143,12 +140,12 @@ def test_cli_downloads_candidates_with_report(tmp_path, monkeypatch, capsys):
     cli.main([
         "--config", str(ROOT / "commands.toml"), "drama-generate", "--text-file", str(lines),
         "--output-dir", str(out), "--reference", str(tmp_path / "r.wav"),
-        "--reference-text", "書き起こし", "--seed", "3", "--confirm-upload",
+        "--reference-text", "書き起こし", "--seed", "3",
     ])
     batch = captured["batch"]
     assert batch["texts"] == ["一。", "二。"]
     assert batch["references"] == [DramaReference((tmp_path / "r.wav").resolve(), "書き起こし")]
-    assert batch["settings"].seed == 3 and batch["consent_to_upload"] is True
+    assert batch["settings"].seed == 3
     assert batch["quiet_ending"] is True
     report = json.loads(next(out.glob("*.json")).read_text(encoding="utf-8"))
     assert report["settings"]["quiet_ending"] is True
@@ -157,15 +154,13 @@ def test_cli_downloads_candidates_with_report(tmp_path, monkeypatch, capsys):
     assert "line(s) [2] hit --max-frames" in capsys.readouterr().out
 
 
-def test_cli_requires_paired_transcripts_and_consent(tmp_path):
+def test_cli_requires_paired_transcripts(tmp_path):
     import ha_voice.cli as cli
 
     base = ["--config", str(ROOT / "commands.toml"), "drama-generate", "--text", "一",
             "--output-dir", str(tmp_path), "--reference", str(tmp_path / "r.wav")]
     with pytest.raises(SystemExit, match="reference-text"):
         cli.main(base)
-    with pytest.raises(SystemExit, match="confirm-upload"):
-        cli.main(base + ["--reference-text", "t"])
 
 
 def test_transient_connection_failures_are_retried(monkeypatch):
@@ -271,7 +266,7 @@ def test_line_captions_count_towards_the_space_budget_as_the_space_counts_them()
 def test_three_references_fill_every_slot_in_order(tmp_path):
     client = FakeClient(_done([str(_wav(tmp_path / "a.wav"))]))
     refs = [DramaReference(_wav(tmp_path / f"r{i}.wav"), f"t{i}") for i in range(1, 4)]
-    _generator(client).generate_batch(texts=["一"], references=refs, consent_to_upload=True)
+    _generator(client).generate_batch(texts=["一"], references=refs)
     slots = client.calls[0][0][7:]
     assert slots == tuple(
         value for i in range(1, 4)
@@ -300,7 +295,7 @@ def test_cli_lists_tags_and_warns_about_unknown_ones(tmp_path, monkeypatch, caps
     cli.main([
         "--config", str(ROOT / "commands.toml"), "drama-generate", "--text", "[やさしく]一。",
         "--output-dir", str(out), "--caption", "落ち着いた声", "--reference", str(tmp_path / "r.wav"),
-        "--reference-text", "書き起こし", "--confirm-upload",
+        "--reference-text", "書き起こし",
     ])
     assert "undocumented tag(s) [やさしく]" in capsys.readouterr().out
     report = json.loads(next(out.glob("*.json")).read_text(encoding="utf-8"))

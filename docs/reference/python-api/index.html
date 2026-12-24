@@ -1103,8 +1103,9 @@ rename does not change the Python import namespace or application contracts.</p>
 reference, text list, and GPU batch size as <code>clone_batch_to_library(...)</code>, but it does
 not change the playback library. It returns <code>GeneratedBatch(audio_paths, remote_metrics)</code>.
 The audio paths point to client downloads; copy them into your own storage to retain them.
-Explicit <code>consent_to_upload=True</code> is required. Studio uses this path to review takes
-before publication; command-line <code>clone-response</code> continues to publish directly.</p>
+The client sends the reference and text to the configured Hugging Face Space.
+When updating existing scripts, pass the reference directly and remove the old
+upload confirmation argument. The <code>clone-response</code> command publishes directly.</p>
 
 
 

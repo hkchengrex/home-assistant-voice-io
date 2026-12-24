@@ -305,7 +305,7 @@ class HuggingFaceDramaGenerator:
 
     def generate_batch(
         self, *, texts: Sequence[str], references: Sequence[DramaReference] = (),
-        settings: DramaSettings | None = None, consent_to_upload: bool = False,
+        settings: DramaSettings | None = None,
         captions: Sequence[str | None] | None = None, quiet_ending: bool = True,
     ) -> GeneratedBatch:
         """Download 1–32 candidate clips (44.1 kHz PCM16 WAV) in input order.
@@ -317,8 +317,6 @@ class HuggingFaceDramaGenerator:
         Space's default) a line ends only once its voice has decayed, instead of
         at the first end-of-speech token the model draws.
         """
-        if references and not consent_to_upload:
-            raise ValueError("Uploading reference voice audio requires explicit consent")
         if isinstance(texts, (str, bytes)) or not 1 <= len(texts) <= MAX_LINES:
             raise ValueError(f"texts must contain 1–{MAX_LINES} strings")
         if any(not isinstance(text, str) or not text.strip() for text in texts):

@@ -60,9 +60,9 @@ class FakeGenerator:
             with open(self.log, "a", encoding="utf-8") as output:
                 output.write(f"{event} {time.time()!r} {count}\n")
 
-    def generate_batch(self, *, texts, references=(), settings=None, consent_to_upload=False, captions=None):
+    def generate_batch(self, *, texts, references=(), settings=None, captions=None):
         self.calls.append({"texts": list(texts), "references": list(references), "settings": settings,
-                           "consent": consent_to_upload, "captions": None if captions is None else list(captions)})
+                           "captions": None if captions is None else list(captions)})
         self._log("start", len(texts))
         if self.started is not None:
             self.started.set()
@@ -183,7 +183,7 @@ def controls(**overrides):
 
 def request(studio, **overrides):
     """A generate payload; by default two takes of one new line with built-in controls."""
-    payload = {"request_id": uuid4().hex, "consent_to_upload": True}
+    payload = {"request_id": uuid4().hex}
     modes = ("candidate_ids", "replace_failed", "like_candidate_id", "retry_job_id", "texts", "phrase_ids")
     if not any(key in overrides for key in modes):
         payload["phrase_ids"] = add_lines(studio, LINES[:1])
@@ -318,7 +318,7 @@ def test_generate_stores_raw_and_processed_takes_with_metrics(workspace):
     assert call["texts"] == [t for t in LINES for _ in range(2)]
     assert call["references"] == [DramaReference(studio.directory / "references" / f"{reference['id']}.wav",
                                                  reference["transcript"])]
-    assert call["settings"].caption == "優しい声" and call["consent"]
+    assert call["settings"].caption == "優しい声"
     takes = takes_of(studio, job["id"])
     assert [t["text"] for t in takes] == call["texts"]
     for item in takes:
@@ -738,12 +738,9 @@ def test_invalid_generation_never_calls_remote(workspace, change):
     assert not generator.calls and not studio.snapshot()["jobs"]
 
 
-def test_references_need_consent_and_limits_apply(workspace):
+def test_generation_limits_apply_before_dispatch(workspace):
     studio, generator, _ = workspace
-    reference = add_reference(studio)
-    with pytest.raises(ValueError, match="permission"):
-        studio.generate(request(studio, consent_to_upload=False, controls=controls(reference_ids=[reference["id"]])))
-    assert run(studio, request(studio, consent_to_upload=False))["status"] == "completed"
+    assert run(studio, request(studio))["status"] == "completed"
     phrases = add_lines(studio, [f"{n}です。" for n in range(33)])
     with pytest.raises(ValueError):
         studio.generate(request(studio, phrase_ids=phrases))

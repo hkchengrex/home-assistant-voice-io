@@ -20,15 +20,12 @@ TEXTS = [
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reference", required=True, type=Path)
+    parser.add_argument("--reference", required=True, type=Path, help="recording sent to the Hugging Face Space")
     parser.add_argument("--reference-text", required=True)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--steps", type=int, default=32)
-    parser.add_argument("--confirm-upload", action="store_true")
     args = parser.parse_args()
-    if not args.confirm_upload:
-        parser.error("--confirm-upload is required to send reference audio to Hugging Face")
     if not args.reference.is_file() or args.repetitions < 1 or not 4 <= args.steps <= 64:
         parser.error("Use an existing reference, positive repetitions, and 4–64 steps")
 

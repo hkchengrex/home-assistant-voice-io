@@ -627,7 +627,7 @@
     $("select-phrases").textContent = data.phrases.some(p => p.group === ui.group && !p.archived) && data.phrases.filter(p => p.group === ui.group && !p.archived).every(p => ui.selected.has(p.id)) ? "Select none" : "Select all";
   }
   async function generate(payload, message) {
-    const result = await post("generate", {request_id: requestId(), consent_to_upload: true, ...payload});
+    const result = await post("generate", {request_id: requestId(), ...payload});
     const job = result.job;
     const position = job ? byId(data.jobs, job.id) : null;
     notice(`${message || "Job queued"}: ${plural(job?.total ?? 0, "take")}${position ? ` as Job ${jobNumber(position)}` : ""}. Takes appear below as they finish and are checked.`);

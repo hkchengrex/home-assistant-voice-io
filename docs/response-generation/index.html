@@ -1173,7 +1173,7 @@
 <p>For Japanese responses with Drama 3 Japanese, use the <a href="../response-studio/">Response generation Studio</a> and its command line for agents, <a href="../response-agents/"><code>voice-io responses</code></a>: both generate takes, <a href="../take-checking/">check them automatically</a> and let you review, rate and publish them.</p>
 <div class="admonition warning">
 <p class="admonition-title">Reference audio is uploaded</p>
-<p>Recognition stays local, but this optional generation workflow sends the selected reference recording and response text to the Hugging Face Space. Use a voice only with the speaker's permission. The command requires <code>--confirm-upload</code> so this cannot happen accidentally.</p>
+<p>Recognition stays local, but this optional generation workflow sends the selected reference recording and response text to the Hugging Face Space.</p>
 </div>
 <h2 id="install-the-optional-client">Install the optional client</h2>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">From a checkout</label><label for="__tabbed_1_2">From a package release</label></div>
@@ -1199,8 +1199,7 @@
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--reference<span class="w"> </span>voice-data/reference.wav<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>--reference-text<span class="w"> </span><span class="s2">"This is the voice reference."</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span>--language<span class="w"> </span>English<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span>--assets<span class="w"> </span>voice-data/assets<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">  </span>--confirm-upload
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span>--assets<span class="w"> </span>voice-data/assets
 </code></pre></div>
 <p>On PowerShell, put the command on one line or replace each <code>\</code> continuation with a backtick.</p>
 <p>The command saves two forms:</p>
@@ -1225,8 +1224,7 @@ line. All lines share the reference voice, language, and generation settings:</p
 <a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span>--reference-text<span class="w"> </span><span class="s2">"This is the voice reference."</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span>--language<span class="w"> </span>English<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">  </span>--batch-size<span class="w"> </span><span class="m">4</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">  </span>--assets<span class="w"> </span>voice-data/assets<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">  </span>--confirm-upload
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">  </span>--assets<span class="w"> </span>voice-data/assets
 </code></pre></div>
 <p>The Space processes the reference once, then generates multiple lines together
 on the GPU. <code>--batch-size</code> controls how many lines are generated at once; the
@@ -1275,10 +1273,9 @@ repository write permission; deploying changes to the Space does.</p>
 <a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>    <span class="n">assets_dir</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"voice-data/assets"</span><span class="p">),</span>
 <a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="n">response_prefix</span><span class="o">=</span><span class="s2">"welcome"</span><span class="p">,</span>
 <a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>    <span class="n">settings</span><span class="o">=</span><span class="n">CloneSettings</span><span class="p">(</span><span class="n">language</span><span class="o">=</span><span class="s2">"English"</span><span class="p">),</span>
-<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>    <span class="n">consent_to_upload</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="p">)</span>
-<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>
-<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">source_path</span><span class="p">)</span>
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="p">)</span>
+<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>
+<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">source_path</span><span class="p">)</span>
 </code></pre></div>
 <p>For several clips in one response group:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">batch</span> <span class="o">=</span> <span class="n">cloner</span><span class="o">.</span><span class="n">clone_batch_to_library</span><span class="p">(</span>
@@ -1288,10 +1285,9 @@ repository write permission; deploying changes to the Space does.</p>
 <a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>    <span class="n">response_prefix</span><span class="o">=</span><span class="s2">"welcome"</span><span class="p">,</span>
 <a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="n">settings</span><span class="o">=</span><span class="n">CloneSettings</span><span class="p">(</span><span class="n">language</span><span class="o">=</span><span class="s2">"English"</span><span class="p">),</span>
 <a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>    <span class="n">batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
-<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>    <span class="n">consent_to_upload</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="p">)</span>
-<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="nb">print</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">source_paths</span><span class="p">)</span>
-<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="nb">print</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">remote_metrics</span><span class="p">)</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="p">)</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="nb">print</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">source_paths</span><span class="p">)</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="nb">print</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">remote_metrics</span><span class="p">)</span>
 </code></pre></div>
 <p>The Space's <code>/clone_batch</code> API returns a list of downloadable PCM16 WAV files
 and a JSON report containing <code>prompt_seconds</code>, <code>generation_seconds</code>, and
@@ -1354,8 +1350,8 @@ assignments and queue times can change, so these are observations, not guarantee
 <p><a href="https://github.com/hkchengrex/home-assistant-voice-io/blob/main/benchmarks/omnivoice-batch-2026-08-31.json">Raw timings</a>
 and the repeatable
 <a href="https://github.com/hkchengrex/home-assistant-voice-io/blob/main/scripts/benchmark_voice_generation.py">benchmark script</a>
-are in the repository. Run the script with <code>--reference</code>, <code>--reference-text</code>,
-<code>--output</code>, and <code>--confirm-upload</code>; benchmark audio stays in your output folder.</p>
+are in the repository. Run the script with <code>--reference</code>, <code>--reference-text</code> and
+<code>--output</code>. Benchmark audio stays in your output folder.</p>
 <h2 id="drama-3-japanese-candidates-experimental">Drama 3 Japanese candidates (experimental)</h2>
 <p>An optional second backend runs <a href="https://huggingface.co/Aratako/Drama-3-Japanese">Aratako/Drama-3-Japanese</a>
 on a private ZeroGPU Space. <code>drama-generate</code> is the raw client: it downloads
@@ -1366,8 +1362,7 @@ Studio</a> and <a href="../response-agents/"><code>voice-io responses</code></a>
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span>--text-file<span class="w"> </span>voice-data/welcome-lines.txt<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span>--output-dir<span class="w"> </span>voice-data/drama-candidates<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">  </span>--reference<span class="w"> </span>voice-data/reference.wav<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">  </span>--reference-text<span class="w"> </span><span class="s2">"Exact words of the reference."</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">  </span>--confirm-upload
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">  </span>--reference-text<span class="w"> </span><span class="s2">"Exact words of the reference."</span>
 </code></pre></div>
 <p>Inputs:</p>
 <ul>

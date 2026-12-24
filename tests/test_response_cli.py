@@ -536,31 +536,16 @@ def test_generate_passes_every_control_flag(env, capsys):
     code, document, _ = responses(
         env, capsys, "generate", "--phrase", GOOD_MORNING, WARM_LIGHTS, "--reference", BRIGHT, CALM,
         "--caption", "明るい声", "--temperature", "0.7", "--top-p", "0.8", "--top-k", "20",
-        "--max-frames", "300", "--seed", "42", "--takes", "3", "--confirm-upload", "--device", "cuda",
+        "--max-frames", "300", "--seed", "42", "--takes", "3", "--device", "cuda",
     )
     assert code == 0
     (body,), = calls(env, "generate")
     assert body["phrase_ids"] == [GOOD_MORNING, WARM_LIGHTS]
     assert body["controls"] == {"reference_ids": [BRIGHT, CALM], "caption": "明るい声", "temperature": 0.7,
                                 "top_p": 0.8, "top_k": 20, "max_frames": 300, "seed": 42, "takes": 3}
-    assert body["consent_to_upload"] is True
     assert env["loaded"] == ["cuda"]
     assert [r["id"] for r in document["job"]["controls"]["references"]] == [BRIGHT, CALM]
     assert len(document["takes"]) == 6
-
-
-def test_references_need_confirm_upload_before_any_core_call(env, capsys):
-    code, document, _ = responses(env, capsys, "generate", "--phrase", GOOD_MORNING, "--reference", CALM)
-    assert code == 2
-    assert "--confirm-upload" in document["error"]
-    assert calls(env, "generate") == []
-    assert env["loaded"] == []
-    # --like and --replace-failed reuse a source that uploads references
-    for argv in (["--like", KEPT_TAKE], ["--replace-failed", DONE_JOB], ["--retry", INTERRUPTED_JOB]):
-        code, document, _ = responses(env, capsys, "generate", *argv)
-        assert code == 2, argv
-        assert "--confirm-upload" in document["error"]
-    assert calls(env, "generate") == []
 
 
 def test_checker_unavailable_exits_1_before_generating(env, capsys):
@@ -603,13 +588,13 @@ def test_request_id_reuse_returns_the_same_job(env, capsys):
 
 
 def test_like_reuses_source_controls_unless_flags_override(env, capsys):
-    code, _, _ = responses(env, capsys, "generate", "--like", KEPT_TAKE, "--takes", "2", "--confirm-upload")
+    code, _, _ = responses(env, capsys, "generate", "--like", KEPT_TAKE, "--takes", "2")
     assert code == 0
     body = calls(env, "generate")[-1][0]
     assert body["like_candidate_id"] == KEPT_TAKE and body["takes"] == 2
     assert "controls" not in body
 
-    code, _, _ = responses(env, capsys, "generate", "--like", KEPT_TAKE, "--caption", "低い声", "--confirm-upload")
+    code, _, _ = responses(env, capsys, "generate", "--like", KEPT_TAKE, "--caption", "低い声")
     body = calls(env, "generate")[-1][0]
     source = next(c for c in STATE["candidates"] if c["id"] == KEPT_TAKE)["settings"]
     assert body["controls"] == {"reference_ids": [r["id"] for r in source["references"]], "caption": "低い声",
@@ -630,7 +615,7 @@ def test_replace_and_replace_failed_and_retry(env, capsys):
     assert body["controls"] == {**DEFAULTS, "temperature": 0.5, "seed": -1}
     assert document["takes"][0]["replaces"] == PENDING_TAKE
 
-    code, document, _ = responses(env, capsys, "generate", "--replace-failed", DONE_JOB, "--confirm-upload")
+    code, document, _ = responses(env, capsys, "generate", "--replace-failed", DONE_JOB)
     assert code == 0
     body = calls(env, "generate")[-1][0]
     assert body["replace_failed"] == DONE_JOB and "controls" not in body
@@ -638,13 +623,12 @@ def test_replace_and_replace_failed_and_retry(env, capsys):
               and c["check"]["status"] == "fail"}
     assert {t["replaces"] for t in document["takes"]} == failed
 
-    code, _, _ = responses(env, capsys, "generate", "--replace-failed", DONE_JOB, "--max-frames", "700",
-                           "--confirm-upload")
+    code, _, _ = responses(env, capsys, "generate", "--replace-failed", DONE_JOB, "--max-frames", "700")
     body = calls(env, "generate")[-1][0]
     assert body["controls"]["max_frames"] == 700 and body["controls"]["seed"] == -1
     assert body["controls"]["reference_ids"] == [CALM]
 
-    code, _, _ = responses(env, capsys, "generate", "--retry", INTERRUPTED_JOB, "--confirm-upload")
+    code, _, _ = responses(env, capsys, "generate", "--retry", INTERRUPTED_JOB)
     assert code == 0
     assert calls(env, "generate")[-1][0]["retry_job_id"] == INTERRUPTED_JOB
 
@@ -653,7 +637,7 @@ def test_replace_and_replace_failed_and_retry(env, capsys):
                  ["--group", "welcome", "--phrase", GOOD_MORNING], ["--text", "はい。"], [],
                  ["--like", OMNIVOICE_TAKE]):
         before = len(calls(env, "generate"))
-        code, _, _ = responses(env, capsys, "generate", *argv, "--confirm-upload")
+        code, _, _ = responses(env, capsys, "generate", *argv)
         assert code == 2, argv
         assert len(calls(env, "generate")) == before
 
@@ -680,11 +664,11 @@ def test_replace_like_and_replace_failed_keep_each_takes_caption(env, capsys):
     for argv in (["--replace", PENDING_TAKE], ["--replace", PENDING_TAKE, "--temperature", "0.5"],
                  ["--like", KEPT_TAKE], ["--like", KEPT_TAKE, "--top-k", "10"],
                  ["--replace-failed", DONE_JOB], ["--replace-failed", DONE_JOB, "--group-caption", "welcome", "x"]):
-        assert responses(env, capsys, "generate", *argv, "--confirm-upload")[0] == 0, argv
+        assert responses(env, capsys, "generate", *argv)[0] == 0, argv
         assert calls(env, "generate")[-1][0]["keep_captions"] is True, argv
     assert calls(env, "generate")[-1][0]["group_captions"] == {"welcome": "x"}
     for argv in (["--replace", PENDING_TAKE], ["--like", KEPT_TAKE], ["--replace-failed", DONE_JOB]):
-        assert responses(env, capsys, "generate", *argv, "--caption", "新しい声", "--confirm-upload")[0] == 0
+        assert responses(env, capsys, "generate", *argv, "--caption", "新しい声")[0] == 0
         body = calls(env, "generate")[-1][0]
         assert "keep_captions" not in body and body["controls"]["caption"] == "新しい声", argv
 
@@ -694,10 +678,10 @@ def test_replace_like_and_replace_failed_keep_each_takes_caption(env, capsys):
     (["--phrase", GOOD_MORNING, "--line-caption", "welcome", "a"], "hex line id"),
     (["--retry", INTERRUPTED_JOB, "--group-caption", "welcome", "a"], "--retry reuses"),
     (["--retry", INTERRUPTED_JOB, "--line-caption", GOOD_MORNING, "a"], "--retry reuses"),
-    (["--phrase", GOOD_MORNING, "--group-caption", "welcome"], "takes two values"),
+    (["--phrase", GOOD_MORNING, "--group-caption", "welcome", "--no-check"], "takes two values"),
 ])
 def test_caption_flag_errors_exit_2_without_generating(env, capsys, argv, message):
-    code, document, _ = responses(env, capsys, "generate", *argv, "--confirm-upload")
+    code, document, _ = responses(env, capsys, "generate", *argv)
     assert code == 2 and message in document["error"]
     assert calls(env, "generate") == []
 
@@ -941,7 +925,7 @@ class FakeDramaGenerator:
         self.root = root
         self.calls = []
 
-    def generate_batch(self, *, texts, references=(), settings=None, consent_to_upload=False, captions=None):
+    def generate_batch(self, *, texts, references=(), settings=None, captions=None):
         self.calls.append({"texts": list(texts), "references": list(references), "settings": settings,
                            "captions": None if captions is None else list(captions)})
         self.root.mkdir(parents=True, exist_ok=True)

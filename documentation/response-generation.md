@@ -5,7 +5,7 @@ Home Assistant Voice IO can use the [OmniVoice Hugging Face Space](https://huggi
 For Japanese responses with Drama 3 Japanese, use the [Response generation Studio](response-studio.md) and its command line for agents, [`voice-io responses`](response-agents.md): both generate takes, [check them automatically](take-checking.md) and let you review, rate and publish them.
 
 !!! warning "Reference audio is uploaded"
-    Recognition stays local, but this optional generation workflow sends the selected reference recording and response text to the Hugging Face Space. Use a voice only with the speaker's permission. The command requires `--confirm-upload` so this cannot happen accidentally.
+    Recognition stays local, but this optional generation workflow sends the selected reference recording and response text to the Hugging Face Space.
 
 ## Install the optional client
 
@@ -38,8 +38,7 @@ voice-io --config voice-data/commands.toml clone-response \
   --reference voice-data/reference.wav \
   --reference-text "This is the voice reference." \
   --language English \
-  --assets voice-data/assets \
-  --confirm-upload
+  --assets voice-data/assets
 ```
 
 On PowerShell, put the command on one line or replace each `\` continuation with a backtick.
@@ -75,8 +74,7 @@ voice-io --config voice-data/commands.toml clone-response \
   --reference-text "This is the voice reference." \
   --language English \
   --batch-size 4 \
-  --assets voice-data/assets \
-  --confirm-upload
+  --assets voice-data/assets
 ```
 
 The Space processes the reference once, then generates multiple lines together
@@ -135,7 +133,6 @@ result = cloner.clone_to_library(
     assets_dir=Path("voice-data/assets"),
     response_prefix="welcome",
     settings=CloneSettings(language="English"),
-    consent_to_upload=True,
 )
 
 print(result.source_path)
@@ -151,7 +148,6 @@ batch = cloner.clone_batch_to_library(
     response_prefix="welcome",
     settings=CloneSettings(language="English"),
     batch_size=4,
-    consent_to_upload=True,
 )
 print(batch.source_paths)
 print(batch.remote_metrics)
@@ -206,8 +202,8 @@ assignments and queue times can change, so these are observations, not guarantee
 [Raw timings](https://github.com/hkchengrex/home-assistant-voice-io/blob/main/benchmarks/omnivoice-batch-2026-08-31.json)
 and the repeatable
 [benchmark script](https://github.com/hkchengrex/home-assistant-voice-io/blob/main/scripts/benchmark_voice_generation.py)
-are in the repository. Run the script with `--reference`, `--reference-text`,
-`--output`, and `--confirm-upload`; benchmark audio stays in your output folder.
+are in the repository. Run the script with `--reference`, `--reference-text` and
+`--output`. Benchmark audio stays in your output folder.
 
 ## Drama 3 Japanese candidates (experimental)
 
@@ -222,8 +218,7 @@ voice-io drama-generate \
   --text-file voice-data/welcome-lines.txt \
   --output-dir voice-data/drama-candidates \
   --reference voice-data/reference.wav \
-  --reference-text "Exact words of the reference." \
-  --confirm-upload
+  --reference-text "Exact words of the reference."
 ```
 
 Inputs:

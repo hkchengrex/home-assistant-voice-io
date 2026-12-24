@@ -128,8 +128,7 @@ voice-io --config voice-data/commands.toml clone-response \
   --response welcome \
   --text "Welcome home" \
   --reference voice-data/reference.wav \
-  --assets voice-data/assets \
-  --confirm-upload
+  --assets voice-data/assets
 ```
 
 The reference recording is uploaded to the configured Hugging Face Space. The

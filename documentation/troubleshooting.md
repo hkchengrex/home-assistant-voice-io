@@ -47,4 +47,4 @@ When reporting a problem, include:
 - Sanitized configuration thresholds
 - The printed distance, margin, duration, and matching time
 
-Do not attach personal recordings publicly unless every speaker has explicitly agreed.
+Use synthetic audio for public bug reports.

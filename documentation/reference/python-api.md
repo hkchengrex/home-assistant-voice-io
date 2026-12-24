@@ -59,5 +59,6 @@ The Hugging Face voice-cloning API is optional. Importing its public classes doe
 reference, text list, and GPU batch size as `clone_batch_to_library(...)`, but it does
 not change the playback library. It returns `GeneratedBatch(audio_paths, remote_metrics)`.
 The audio paths point to client downloads; copy them into your own storage to retain them.
-Explicit `consent_to_upload=True` is required. Studio uses this path to review takes
-before publication; command-line `clone-response` continues to publish directly.
+The client sends the reference and text to the configured Hugging Face Space.
+When updating existing scripts, pass the reference directly and remove the old
+upload confirmation argument. The `clone-response` command publishes directly.

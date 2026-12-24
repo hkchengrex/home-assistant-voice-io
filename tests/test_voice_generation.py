@@ -69,21 +69,14 @@ def _speech_wav(path: Path, *, sample_rate: int = 24_000) -> None:
     save_wav(path, Audio(samples=samples, sample_rate=sample_rate))
 
 
-def test_clone_requires_explicit_upload_consent(tmp_path: Path) -> None:
-    generated = tmp_path / "remote.wav"
-    reference = tmp_path / "reference.wav"
-    _speech_wav(generated)
-    _speech_wav(reference)
-    client = FakeClient((str(generated), "Done."))
-    cloner = HuggingFaceSpaceVoiceCloner(
-        client=client,
-        file_wrapper=lambda path: path,
-    )
+def test_clone_rejects_missing_reference_before_upload(tmp_path: Path) -> None:
+    client = FakeClient(None)
+    cloner = HuggingFaceSpaceVoiceCloner(client=client, file_wrapper=lambda path: path)
 
-    with pytest.raises(ValueError, match="explicit consent"):
+    with pytest.raises(ValueError, match="Reference audio does not exist"):
         cloner.clone_to_library(
-            text="Welcome home",
-            reference_audio=reference,
+            text="Test",
+            reference_audio=tmp_path / "missing.wav",
             assets_dir=tmp_path / "assets",
             response_prefix="welcome",
         )
@@ -115,7 +108,6 @@ def test_clone_uploads_expected_inputs_and_publishes_response(tmp_path: Path) ->
             guidance_scale=1.8,
             speed=0.95,
         ),
-        consent_to_upload=True,
     )
 
     args, kwargs = client.calls[0]
@@ -158,7 +150,6 @@ def test_clone_rejects_remote_error_without_writing_library(tmp_path: Path) -> N
             reference_audio=reference,
             assets_dir=tmp_path / "assets",
             response_prefix="welcome",
-            consent_to_upload=True,
         )
 
     assert not (tmp_path / "assets").exists()
@@ -185,7 +176,6 @@ def test_clone_reports_sanitized_remote_exception(tmp_path: Path) -> None:
             reference_audio=reference,
             assets_dir=tmp_path / "assets",
             response_prefix="welcome",
-            consent_to_upload=True,
         )
 
 
@@ -220,7 +210,6 @@ def test_clone_retries_transient_zero_gpu_error(tmp_path: Path) -> None:
         reference_audio=reference,
         assets_dir=tmp_path / "assets",
         response_prefix="welcome",
-        consent_to_upload=True,
     )
 
     assert client.calls == 2
@@ -241,7 +230,7 @@ def _batch_cloner(tmp_path, count=2, client_type=FakeClient):
     cloner = HuggingFaceSpaceVoiceCloner(client=client, file_wrapper=lambda p: {"upload": p})
     return cloner, client, dict(
         texts=["Welcome home.", "Good to see you."], reference_audio=reference,
-        assets_dir=tmp_path / "assets", response_prefix="welcome", consent_to_upload=True,
+        assets_dir=tmp_path / "assets", response_prefix="welcome",
     )
 
 
@@ -266,7 +255,7 @@ def test_batch_uploads_once_and_publishes_in_order(tmp_path):
 
 
 @pytest.mark.parametrize("overrides", [
-    {"consent_to_upload": False}, {"texts": []}, {"texts": "one"}, {"texts": [" "]},
+    {"texts": []}, {"texts": "one"}, {"texts": [" "]},
     {"texts": ["x"] * 9}, {"texts": ["x" * 301]}, {"texts": ["x" * 300] * 5},
     {"batch_size": 0}, {"batch_size": 1.5}, {"batch_size": True},
     {"response_prefix": "../bad"}, {"settings": CloneSettings(duration=float("nan"))},

@@ -229,7 +229,6 @@ def test_parser_supports_hugging_face_response_cloning() -> None:
             "reference.wav",
             "--language",
             "English",
-            "--confirm-upload",
         ]
     )
 
@@ -239,7 +238,6 @@ def test_parser_supports_hugging_face_response_cloning() -> None:
     assert args.api_name == "/_clone_fn"
     assert args.token_env == "HF_TOKEN"
     assert args.attempts == 2
-    assert args.confirm_upload is True
 
 
 def test_save_training_sample_writes_listener_audio(tmp_path: Path) -> None:
@@ -260,7 +258,7 @@ def test_save_training_sample_writes_listener_audio(tmp_path: Path) -> None:
 def test_parser_supports_response_batches():
     args = _parser().parse_args([
         "clone-response", "--response", "welcome", "--text-file", "responses.txt",
-        "--reference", "reference.wav", "--batch-size", "2", "--confirm-upload",
+        "--reference", "reference.wav", "--batch-size", "2",
     ])
     assert args.text is None
     assert args.text_file.name == "responses.txt"
@@ -297,7 +295,7 @@ def test_cli_routes_text_file_to_batch_client(tmp_path, monkeypatch, capsys):
     cli.main([
         "--config", str(ROOT / "commands.toml"), "clone-response", "--response", "welcome",
         "--text-file", str(lines), "--reference", str(tmp_path / "reference.wav"),
-        "--batch-size", "2", "--confirm-upload",
+        "--batch-size", "2",
     ])
     assert captured["batch"]["texts"] == ["Welcome home.", "Good to see you."]
     assert captured["batch"]["response_prefix"] == "welcome"

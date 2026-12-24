@@ -985,8 +985,6 @@ class ResponseStudio:
             else:
                 default = ""
             controls = _with_captions(controls, captions, default)
-            if controls["references"] and payload.get("consent_to_upload") is not True:
-                raise ValueError("Confirm permission to send the references and text to Hugging Face")
             if sum(j["status"] == "queued" for j in self.data["jobs"]) >= MAX_QUEUED_JOBS:
                 raise ValueError(f"{MAX_QUEUED_JOBS} jobs are already waiting; wait for one to finish")
             reference_seconds = sum(self._find("references", r["id"])["seconds"] for r in controls["references"])
@@ -1152,7 +1150,7 @@ class ResponseStudio:
                 own = chunk.own_captions
                 batch = generator.generate_batch(
                     texts=[entry["text"] for entry in chunk.entries], references=chunk.references,
-                    settings=chunk.settings, consent_to_upload=True,
+                    settings=chunk.settings,
                     **({"captions": own} if own is not None else {}),
                 )
                 space = getattr(generator, "space_id", DEFAULT_DRAMA_SPACE_ID)

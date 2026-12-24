@@ -682,10 +682,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-add-references-only-with-permission" class="md-nav__link">
+  <a href="#2-add-references" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. Add references (only with permission)
+        2. Add references
       
     </span>
   </a>
@@ -1195,10 +1195,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#2-add-references-only-with-permission" class="md-nav__link">
+  <a href="#2-add-references" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. Add references (only with permission)
+        2. Add references
       
     </span>
   </a>
@@ -1359,9 +1359,8 @@ the user.</p>
 <ul>
 <li><strong>Never publish.</strong> The CLI has no publish command on purpose. Putting a take into
   playback is the user's decision, made in Studio.</li>
-<li><strong>Never upload a reference voice without the user's permission.</strong> A run that uses
-  references sends their audio to the Hugging Face Space and needs <code>--confirm-upload</code>.
-  Add that flag only after the user has told you the speaker agreed.</li>
+<li>Generation sends the lines, captions and any selected references and their
+  transcripts to the configured Hugging Face Space.</li>
 <li><strong>Always pass the user's workspace</strong> with <code>--response-workspace</code>. There is no default,
   so you cannot end up in a different workspace from the user's Studio by accident. Ask
   the user for the path if you don't know it. Do not pass <code>--create-workspace</code> unless
@@ -1414,7 +1413,7 @@ the commands that use them), <code>phrases</code> (lines), <code>references</cod
 form; the CLI never uses it), <code>checker</code>, <code>jobs</code> and <code>takes</code>. Archived lines and
 references are hidden unless you add <code>--include-archived</code>. Narrow the output with
 <code>--group lights_on</code>, <code>--job JOB_ID</code> or <code>--take TAKE_ID TAKE_ID_2</code>.</p>
-<h3 id="2-add-references-only-with-permission">2. Add references (only with permission)</h3>
+<h3 id="2-add-references">2. Add references</h3>
 <p>A reference is a 1–20 second clip of the target speaker with its exact transcript
 (at most 300 characters). It is converted and stored locally; nothing is uploaded yet.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>references<span class="w"> </span>add<span class="w"> </span>voice-data/references/calm.wav<span class="w"> </span><span class="se">\</span>
@@ -1454,7 +1453,7 @@ their final state.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--group<span class="w"> </span>lights_on<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span>--text<span class="w"> </span><span class="s2">"電気をつけますね。"</span><span class="w"> </span><span class="s2">"[優しく]はい、つけました。"</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span>--reference<span class="w"> </span>REFERENCE_ID<span class="w"> </span>--caption<span class="w"> </span><span class="s2">"落ち着いた優しい女性の声"</span><span class="w"> </span>--takes<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--request-id<span class="w"> </span>REQUEST_ID<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">  </span>--request-id<span class="w"> </span>REQUEST_ID<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">  </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>Choose what to generate with exactly one of:</p>
@@ -1510,7 +1509,7 @@ The resolved controls are in <code>job.controls</code> and in every take's <code
 <tr>
 <td><code>--reference ID …</code></td>
 <td>none</td>
-<td>0–3 references, sent in this order; needs <code>--confirm-upload</code></td>
+<td>0–3 references, sent in this order</td>
 </tr>
 <tr>
 <td><code>--caption</code></td>
@@ -1586,7 +1585,7 @@ order, fixed seed 100, one take each:</p>
 <a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">  </span>--group-caption<span class="w"> </span>lights_on<span class="w"> </span><span class="s2">"落ち着いた優しい若い女性の声。"</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">  </span>--group-caption<span class="w"> </span>bye<span class="w"> </span><span class="s2">"明るく親しみやすい若い女性の声。自然で軽やかな話し方。"</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="w">  </span>--reference<span class="w"> </span>REFERENCE_ID<span class="w"> </span>REFERENCE_ID_2<span class="w"> </span>REFERENCE_ID_3<span class="w"> </span>--seed<span class="w"> </span><span class="m">100</span><span class="w"> </span>--takes<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="w">  </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>The fixed seed counts across the whole job: the i-th take gets seed 100 + i whichever
 group it belongs to.</p>
@@ -1666,7 +1665,7 @@ only <code>info</code>. The user decides by listening.</p>
 controls (add flags to change some of them, such as a larger <code>--max-frames</code> after a
 <code>frame_limit</code> failure):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--replace-failed<span class="w"> </span>JOB_ID<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>The new takes have <code>replaces</code> set to the take they replace; the old take gets
 <code>replacement_id</code>. Do not loop on this: if a line keeps failing, change the line, its
@@ -1700,11 +1699,11 @@ of a kept take, or <code>--replace TAKE_ID</code> with the controls you want for
 copying them from the take's <code>settings</code>; only the caption is kept from each replaced
 take unless you give a caption flag):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--like<span class="w"> </span>TAKE_ID<span class="w"> </span>--takes<span class="w"> </span><span class="m">3</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>voice-io<span class="w"> </span>--config<span class="w"> </span>voice-data/commands.toml<span class="w"> </span>responses<span class="w"> </span>generate<span class="w"> </span>--replace<span class="w"> </span>TAKE_ID<span class="w"> </span>TAKE_ID_2<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="w">  </span>--reference<span class="w"> </span>REFERENCE_ID<span class="w"> </span>--caption<span class="w"> </span><span class="s2">"ゆっくり話す落ち着いた声"</span><span class="w"> </span>--temperature<span class="w"> </span><span class="m">0</span>.8<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span>--confirm-upload<span class="w"> </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span>--response-workspace<span class="w"> </span>voice-data/response-studio<span class="w"> </span>--json
 </code></pre></div>
 <p>Then go back to step 5.</p>
 <h2 id="recording-your-own-review">Recording your own review</h2>

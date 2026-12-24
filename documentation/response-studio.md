@@ -27,8 +27,7 @@ service.
 
 !!! warning "References and lines are uploaded"
     Generating sends the selected reference recordings, their transcripts, the
-    caption and the lines to the Hugging Face Space. Use a voice only with the
-    speaker's permission. Saving a reference stays local; checking is local.
+    caption and the lines to the Hugging Face Space. Saving a reference and checking a take both stay local.
 
 ## Lines
 
