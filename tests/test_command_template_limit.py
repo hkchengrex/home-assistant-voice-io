@@ -23,6 +23,53 @@ def test_reject_negative_limit(tmp_path):
         load_config(path)
 
 
+@pytest.mark.parametrize("value", ["-0.1", "1", "nan", "inf"])
+def test_reject_invalid_bank_margin(tmp_path, value):
+    path = tmp_path / "commands.toml"
+    path.write_text(f"[recognizer]\nmin_bank_margin = {value}\n[commands.example]\n")
+    with pytest.raises(ValueError, match="min_bank_margin"):
+        load_config(path)
+
+
+def test_bank_margin_survives_intent_grouping(tmp_path):
+    path = tmp_path / "commands.toml"
+    path.write_text(
+        "[recognizer]\nmin_bank_margin = 0.2\nmax_distance = 5\nmin_margin = 0.1\n"
+        "[commands.alpha]\nintent_group = 'shared'\n[commands.other]\nintent_group = 'shared'\n"
+    )
+    config = load_config(path)
+    query = np.zeros((2, 1))
+    templates = [
+        Template("alpha", Path("a.wav"), query + 3),
+        Template("other", Path("b.wav"), query + 3.25),
+        Template("_not_command", Path("c.wav"), query + 5),
+    ]
+    result = match_features(features=query, config=config, templates=templates)
+    assert result["margin"] == pytest.approx(0.4)
+    assert result["bank_margin"] == pytest.approx(0.25 / 3.25)
+    assert not result["accepted"] and result["command"] is None
+    templates[1] = Template("other", Path("b.wav"), query + 4)
+    assert match_features(features=query, config=config, templates=templates)["accepted"]
+
+
+@pytest.mark.parametrize("negative_distance", [0.5, 1.0])
+def test_zero_runner_margin_cannot_override_a_negative(tmp_path, negative_distance):
+    path = tmp_path / "commands.toml"
+    path.write_text(
+        "[recognizer]\ntop_k = 1\nmin_margin = 0\nmin_bank_margin = 0.1\n[commands.alpha]\n"
+    )
+    query = np.zeros((2, 1))
+    templates = [
+        Template("alpha", Path("a.wav"), query + 1),
+        Template("_not_command", Path("b.wav"), query + negative_distance),
+        Template("alpha", Path("c.wav"), query + 5),
+        Template("alpha", Path("d.wav"), query + 6),
+    ]
+    result = match_features(features=query, config=load_config(path), templates=templates)
+    assert result["bank_margin"] > 0.1
+    assert not result["accepted"]
+
+
 def test_full_bank_recovers_time_warped_matches_omitted_by_shortlist():
     config = load_config(Path(__file__).parents[1] / "commands.toml")
     config = replace(config, recognizer=replace(config.recognizer, max_distance=.05, min_margin=.06, top_k=3))

@@ -40,6 +40,7 @@ _RESULT_FIELDS = (
     "runner_score",
     "score",
     "margin",
+    "bank_margin",
     "scores",
     "rejection_reason",
     "audio_seconds",
@@ -72,6 +73,8 @@ def _result_metadata(result: dict[str, Any], filename: str, config: AppConfig | 
     if config is not None:
         settings = config.recognizer if result.get("kind") == "command" else config.start_phrase
         metadata.update(max_distance=settings.max_distance, min_margin=settings.min_margin)
+        if result.get("kind") == "command" and "bank_margin" in metadata:
+            metadata["min_bank_margin"] = config.recognizer.min_bank_margin
         if result.get("accepted") is False and not result.get("rejection_reason"):
             score, margin = metadata.get("score"), metadata.get("margin")
             if result.get("kind") == "ignored" and result.get("best_command") not in {None, config.start_phrase.name}:
@@ -79,9 +82,18 @@ def _result_metadata(result: dict[str, Any], filename: str, config: AppConfig | 
             elif isinstance(score, (int, float)) and isinstance(margin, (int, float)) and math.isfinite(score) and math.isfinite(margin):
                 distance_failed = score > settings.max_distance
                 margin_failed = margin < settings.min_margin
-                metadata["rejection_reason"] = (
-                    "distance_and_margin" if distance_failed and margin_failed else
-                    "distance" if distance_failed else "margin" if margin_failed else None)
+                if distance_failed and margin_failed:
+                    metadata["rejection_reason"] = "distance_and_margin"
+                elif distance_failed:
+                    metadata["rejection_reason"] = "distance"
+                elif margin_failed:
+                    metadata["rejection_reason"] = "margin"
+                elif metadata.get("runner_command") == "_not_command" and margin == 0:
+                    metadata["rejection_reason"] = "negative_match"
+                elif metadata.get("bank_margin", 0) < metadata.get("min_bank_margin", 0):
+                    metadata["rejection_reason"] = "bank_margin"
+                else:
+                    metadata["rejection_reason"] = None
     return metadata
 
 

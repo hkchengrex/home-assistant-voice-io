@@ -1,4 +1,4 @@
-"""Offline cosine-cost DTW experiment using the existing native recurrence."""
+"""Offline cosine-cost DTW experiment using the matcher's DTW recurrence."""
 from __future__ import annotations
 import argparse
 import json
@@ -7,19 +7,17 @@ import time
 import numpy as np
 from .bank_experiment import evaluate, features, inventory
 from .config import load_config
-from .matcher import _native_accumulate_distance
+from .matcher import _accumulate_distance
 
 
 def cosine_dtw(first, second, band_ratio=.25):
     if first.ndim!=2 or second.ndim!=2 or first.shape[1]!=second.shape[1] or min(len(first),len(second))==0:
         raise ValueError('Non-empty feature matrices with equal widths required')
-    if _native_accumulate_distance is None:
-        raise RuntimeError('This target-hardware experiment requires native DTW')
     a=first / np.maximum(np.linalg.norm(first,axis=1,keepdims=True),1e-8)
     b=second / np.maximum(np.linalg.norm(second,axis=1,keepdims=True),1e-8)
     distances=np.ascontiguousarray(1-np.clip(a @ b.T,-1,1),dtype=np.float32)
     band=max(abs(len(first)-len(second)),int(max(len(first),len(second))*band_ratio),2)
-    return float(_native_accumulate_distance(distances,band))
+    return _accumulate_distance(distances,band)
 
 
 def main():

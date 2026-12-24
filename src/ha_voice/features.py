@@ -168,7 +168,16 @@ def extract_command_features(
     *,
     smoothing: float = 0.05,
     alpha: float = 0.98,
+    high_order_weight: float = 1.0,
 ) -> np.ndarray:
     """Return far-field PCEN cepstra and speech-motion features."""
+    if not 0.0 <= high_order_weight <= 1.0:
+        raise ValueError("high_order_weight must be between 0 and 1")
     cepstra = extract_pcen_cepstra(samples, sample_rate, smoothing=smoothing, alpha=alpha)
+    if high_order_weight != 1.0:
+        # Emphasize the spectral envelope over fine detail after per-column
+        # normalization. Unit RMS preserves the total squared weight. Apply
+        # before computing deltas so both halves use the same weighting.
+        weights = np.linspace(1.0, high_order_weight, cepstra.shape[1])
+        cepstra *= weights / np.sqrt(np.mean(weights ** 2))
     return np.concatenate((cepstra, _delta(cepstra)), axis=1).astype(np.float32)

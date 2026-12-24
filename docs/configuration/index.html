@@ -1219,6 +1219,11 @@
 <td><code>0.12</code></td>
 </tr>
 <tr>
+<td><code>min_bank_margin</code></td>
+<td>Minimum separation from the median distance to individual templates. Applies to commands only.</td>
+<td><code>0.0</code> (off)</td>
+</tr>
+<tr>
 <td><code>top_k</code></td>
 <td>Number of nearest templates combined for each command.</td>
 <td><code>3</code></td>
@@ -1231,6 +1236,18 @@
 </tbody>
 </table>
 <p>Use <code>voice-io calibrate</code> to choose a sensible starting distance for your own recordings.</p>
+<p><strong>Comparing a command with the whole bank</strong></p>
+<p>A command can beat the runner-up while sounding much like most of the saved
+examples. To reject those cases, set <code>min_bank_margin</code> between 0 (off) and 1
+(exclusive). For example, <code>0.08</code> requires the winning top-k mean distance to be
+at least 8% below the median distance across the templates compared for that
+query. The absolute distance and runner-up requirements still apply. A zero
+median provides no separation and fails an enabled check.</p>
+<p>Every compared recording counts once, including rejection examples. With a
+shortlist, only selected templates count. Use <code>command_template_limit = 0</code> to
+compare the full bank in Studio and continuous listening, as the one-shot CLI
+does. Recheck settings on held-out commands and unrelated speech after changing
+the bank or its limits. Calibration alone does not tune this margin.</p>
 <h2 id="commands">Commands</h2>
 <p>Each <code>[commands.name]</code> entry has:</p>
 <ul>
@@ -1250,7 +1267,7 @@
 <li><code>response</code>: optional local acknowledgment.</li>
 </ul>
 <h2 id="calibration-and-negative-examples">Calibration and negative examples</h2>
-<p><code>[calibration]</code> describes unrelated phrases used to measure rejection. Record varied speech under <code>_not_command</code>; these are not commands and never trigger an action.</p>
+<p><code>[calibration]</code> describes unrelated phrases used to measure rejection. Record varied speech under <code>_not_command</code>. The continuous listener and Studio reject a command if this group scores as well as or better than the command, even with <code>min_margin = 0</code>.</p>
 <h2 id="local-control-events">Local control events</h2>
 <p><code>[control_events]</code> can map loopback-only HTTP paths to response groups when <code>run --control-port</code> is enabled:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">[control_events]</span>
@@ -1278,6 +1295,7 @@ unchanged.</p>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="c1"># Defaults; change only one value at a time.</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">pcen_smoothing</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.05</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">pcen_alpha</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.98</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">pcen_high_order_weight</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.0</span>
 </code></pre></div>
 <table>
 <thead>
@@ -1298,8 +1316,18 @@ unchanged.</p>
 <td><code>0.98</code>; between 0 and 1</td>
 <td>Applies stronger normalization for recent per-frequency energy levels.</td>
 </tr>
+<tr>
+<td><code>pcen_high_order_weight</code></td>
+<td><code>1.0</code>, between 0 and 1</td>
+<td>Gives more weight to fine spectral detail. The default weights every cepstral order equally.</td>
+</tr>
 </tbody>
 </table>
+<p>Lowering <code>pcen_high_order_weight</code> emphasizes the broad spectral envelope.
+Weights decrease linearly from 1 at the first coefficient to the configured
+value at the last, then scale to unit root mean square. This applies to both
+the normalized coefficients and their deltas, including rejection templates.
+Recalibrate the acceptance settings after changing the weights.</p>
 <p>Tune safely:</p>
 <ol>
 <li>Keep the defaults as a baseline and collect examples in the location and with

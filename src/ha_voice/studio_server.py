@@ -27,7 +27,7 @@ from .continuous import ContinuousListener
 from .diagnostics import TriggerCaptureQueue
 from .features import extract_command_features
 from .library import add_command, archive_command, archive_recording
-from .matcher import Template, classify, load_start_phrase_templates, load_templates
+from .matcher import Template, bank_margin, classify, load_start_phrase_templates, load_templates
 from .start_phrase import StartPhraseGate
 from .services import ListenerManager, NoopListenerManager
 from .response_http import handle_response_request
@@ -315,6 +315,7 @@ def match_features(
         templates,
         max_distance=config.recognizer.max_distance,
         min_margin=config.recognizer.min_margin,
+        min_bank_margin=config.recognizer.min_bank_margin,
         top_k=config.recognizer.top_k,
         default_template_limit=config.recognizer.command_template_limit or None,
     )
@@ -345,9 +346,14 @@ def match_features(
         )
     else:
         runner_command, runner_score, action_margin = None, float("inf"), 1.0
+    # The selected action can differ from the raw nearest label (for
+    # example, a calibration recording), so check its own score here.
+    separation = bank_margin(best_score, result.median_distance)
     accepted = (
         best_score <= config.recognizer.max_distance
+        and (negative_score is None or best_score < negative_score)
         and action_margin >= config.recognizer.min_margin
+        and separation >= config.recognizer.min_bank_margin
     )
     matched = config.commands.get(best_command) if accepted else None
     best = config.commands.get(best_command)
@@ -361,6 +367,7 @@ def match_features(
         "runner_score": runner_score,
         "score": best_score,
         "margin": action_margin,
+        **({"bank_margin": separation} if config.recognizer.min_bank_margin else {}),
         "scores": result.per_command,
     }
 

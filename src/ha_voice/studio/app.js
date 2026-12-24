@@ -852,12 +852,16 @@ function diagnosticMetric(result, emptyState) {
   const margin = Number(result.margin);
   const scoreText = Number.isFinite(score) ? score.toFixed(3) : "—";
   const marginText = Number.isFinite(margin) ? `${(margin * 100).toFixed(1)}%` : "—";
-  return `score ${scoreText} · margin ${marginText}`;
+  const bank = Number.isFinite(result.bank_margin)
+    ? ` · bank margin ${(result.bank_margin * 100).toFixed(1)}%` : "";
+  return `score ${scoreText} · margin ${marginText}${bank}`;
 }
 
 function diagnosticRejection(result) {
   const reasons = {
     margin: "margin too low",
+    bank_margin: "too close to the typical template distance",
+    negative_match: "a rejection example matched at least as closely",
     distance: "match distance too high",
     distance_and_margin: "match distance too high and margin too low",
     command_too_short: "command too short",

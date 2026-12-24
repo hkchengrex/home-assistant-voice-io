@@ -20,10 +20,15 @@ class RecognizerConfig:
     pcen_smoothing: float = 0.05
     pcen_alpha: float = 0.98
     command_template_limit: int = 8
+    min_bank_margin: float = 0.0
+    pcen_high_order_weight: float = 1.0
 
     @property
     def pcen_options(self) -> dict[str, float]:
-        return {"smoothing": self.pcen_smoothing, "alpha": self.pcen_alpha}
+        options = {"smoothing": self.pcen_smoothing, "alpha": self.pcen_alpha}
+        if self.pcen_high_order_weight != 1.0:
+            options["high_order_weight"] = self.pcen_high_order_weight
+        return options
 
 
 @dataclass(frozen=True)
@@ -98,10 +103,12 @@ def load_config(path: Path) -> AppConfig:
         sample_rate=int(recognizer_raw.get("sample_rate", 16_000)),
         max_distance=float(recognizer_raw.get("max_distance", 4.0)),
         min_margin=float(recognizer_raw.get("min_margin", 0.12)),
+        min_bank_margin=float(recognizer_raw.get("min_bank_margin", 0.0)),
         top_k=int(recognizer_raw.get("top_k", 3)),
         command_template_limit=int(recognizer_raw.get("command_template_limit", 8)),
         pcen_smoothing=float(recognizer_raw.get("pcen_smoothing", 0.05)),
         pcen_alpha=float(recognizer_raw.get("pcen_alpha", 0.98)),
+        pcen_high_order_weight=float(recognizer_raw.get("pcen_high_order_weight", 1.0)),
     )
     if recognizer.sample_rate < 8_000:
         raise ValueError("recognizer.sample_rate must be at least 8000")
@@ -109,6 +116,8 @@ def load_config(path: Path) -> AppConfig:
         raise ValueError("recognizer.max_distance must be positive")
     if not 0 <= recognizer.min_margin < 1:
         raise ValueError("recognizer.min_margin must be between 0 and 1")
+    if not 0 <= recognizer.min_bank_margin < 1:
+        raise ValueError("recognizer.min_bank_margin must be between 0 and 1")
     if recognizer.command_template_limit < 0:
         raise ValueError("recognizer.command_template_limit must be nonnegative; 0 uses every template")
     if recognizer.top_k < 1:
@@ -117,6 +126,8 @@ def load_config(path: Path) -> AppConfig:
         raise ValueError("recognizer.pcen_smoothing must be between 0 and 1")
     if not 0 <= recognizer.pcen_alpha <= 1:
         raise ValueError("recognizer.pcen_alpha must be between 0 and 1")
+    if not 0 <= recognizer.pcen_high_order_weight <= 1:
+        raise ValueError("recognizer.pcen_high_order_weight must be between 0 and 1")
 
     responses = {str(name): str(prefix) for name, prefix in raw.get("responses", {}).items()}
     for name, prefix in responses.items():

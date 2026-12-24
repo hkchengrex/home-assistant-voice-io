@@ -178,6 +178,17 @@ def test_rejection_reason_and_thresholds_are_snapshotted(tmp_path, config, score
     assert result == original  # Diagnostic enrichment must not alter recognition output.
 
 
+def test_bank_margin_rejection_is_snapshotted(tmp_path, config):
+    config = replace(config, recognizer=replace(config.recognizer, min_bank_margin=0.2))
+    queue = TriggerCaptureQueue(tmp_path, sample_rate=16000, config=config)
+    queue.capture(_samples(), _start_result())
+    queue.capture(_samples(), {**_command_result(), "accepted": False, "bank_margin": 0.13})
+    command = queue.list_events()[0]["command"]
+    assert command["rejection_reason"] == "bank_margin"
+    assert command["bank_margin"] == 0.13
+    assert command["min_bank_margin"] == 0.2
+
+
 def test_explicit_duration_rejection_is_preserved(tmp_path, config):
     queue = TriggerCaptureQueue(tmp_path, sample_rate=16000, config=config)
     queue.capture(_samples(), _start_result())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,10 @@ class Template:
     path: Path
     features: np.ndarray
 
+    @cached_property
+    def _signature(self) -> np.ndarray:
+        return _temporal_signature(self.features)
+
 
 @dataclass(frozen=True)
 class MatchResult:
@@ -31,6 +36,14 @@ class MatchResult:
     margin: float
     accepted: bool
     per_command: dict[str, float]
+    median_distance: float | None = None
+
+
+def bank_margin(score: float, median: float | None) -> float:
+    """Separation from the typical template, before pooling by label."""
+    if median is None or not np.isfinite(median) or median <= 0:
+        return 0.0
+    return max(0.0, (median - score) / median)
 
 
 def _temporal_signature(features: np.ndarray, frame_count: int = 24) -> np.ndarray:
@@ -55,9 +68,14 @@ def shortlist_templates(
     groups: dict[tuple[str, str], list[tuple[float, Template]]] = {}
     for template in templates:
         group = (template.command, template.path.parent.name)
-        distance = float(
-            np.linalg.norm(query_signature - _temporal_signature(template.features))
+        # Loaded wake features are fixed for the life of the bank. Callers
+        # supplying mutable features can still change them between queries.
+        signature = (
+            _temporal_signature(template.features)
+            if template.features.flags.writeable or not template.features.flags.owndata
+            else template._signature
         )
+        distance = float(np.linalg.norm(query_signature - signature))
         groups.setdefault(group, []).append((distance, template))
 
     selected: list[Template] = []
@@ -99,9 +117,15 @@ def dtw_distance(first: np.ndarray, second: np.ndarray, band_ratio: float = 0.25
     local_distances = np.ascontiguousarray(
         np.sqrt(np.maximum(squared, 0.0)), dtype=np.float32
     )
+    return _accumulate_distance(local_distances, band)
+
+
+def _accumulate_distance(local_distances: np.ndarray, band: int) -> float:
+    """Share the same DTW recurrence across frame metrics and platforms."""
     if _native_accumulate_distance is not None:
         return float(_native_accumulate_distance(local_distances, band))
 
+    rows, columns = local_distances.shape
     previous_cost = np.full(columns + 1, np.inf, dtype=np.float64)
     previous_steps = np.zeros(columns + 1, dtype=np.int32)
     previous_cost[0] = 0.0
@@ -151,15 +175,17 @@ def dtw_distance(first: np.ndarray, second: np.ndarray, band_ratio: float = 0.25
     return float(previous_cost[columns] / previous_steps[columns])
 
 
-def load_templates(recordings_dir: Path, sample_rate: int = 16_000, *,
-                   smoothing: float = 0.05, alpha: float = 0.98) -> list[Template]:
+def load_templates(
+    recordings_dir: Path, sample_rate: int = 16_000, *,
+    smoothing: float = 0.05, alpha: float = 0.98, high_order_weight: float = 1.0,
+) -> list[Template]:
     templates: list[Template] = []
     if not recordings_dir.exists():
         return templates
-    for path in sorted(recordings_dir.glob("*/*.wav")):
-        # Underscore-prefixed sets are calibration data, never command classes.
-        if path.parent.name.startswith("_"):
-            continue
+    # Apply exactly the same transform to commands and rejection examples.
+    paths = sorted(p for p in recordings_dir.glob("*/*.wav") if not p.parent.name.startswith("_"))
+    paths.extend(sorted((recordings_dir / "_not_command").glob("*.wav")))
+    for path in paths:
         audio = load_wav(path, sample_rate)
         samples = trim_silence(audio.samples, audio.sample_rate)
         if samples.size == 0:
@@ -168,19 +194,10 @@ def load_templates(recordings_dir: Path, sample_rate: int = 16_000, *,
             Template(
                 command=path.parent.name,
                 path=path,
-                features=extract_command_features(samples, audio.sample_rate, smoothing=smoothing, alpha=alpha),
-            )
-        )
-    for path in sorted((recordings_dir / "_not_command").glob("*.wav")):
-        audio = load_wav(path, sample_rate)
-        samples = trim_silence(audio.samples, audio.sample_rate)
-        if samples.size == 0:
-            continue
-        templates.append(
-            Template(
-                command="_not_command",
-                path=path,
-                features=extract_command_features(samples, audio.sample_rate, smoothing=smoothing, alpha=alpha),
+                features=extract_command_features(
+                    samples, audio.sample_rate, smoothing=smoothing, alpha=alpha,
+                    high_order_weight=high_order_weight,
+                ),
             )
         )
     return templates
@@ -208,11 +225,13 @@ def load_start_phrase_templates(
             )
             if samples.size == 0:
                 continue
+            features = extract_mfcc(samples, audio.sample_rate)
+            features.setflags(write=False)
             templates.append(
                 Template(
                     command=label,
                     path=path,
-                    features=extract_mfcc(samples, audio.sample_rate),
+                    features=features,
                 )
             )
     return templates
@@ -224,6 +243,7 @@ def classify(
     *,
     max_distance: float,
     min_margin: float,
+    min_bank_margin: float = 0.0,
     top_k: int = 3,
     template_limits: dict[str, int] | None = None,
     default_template_limit: int | None = None,
@@ -256,7 +276,17 @@ def classify(
         if not np.isfinite(runner_up_score)
         else max(0.0, (runner_up_score - best_score) / max(runner_up_score, 1e-9))
     )
-    accepted = best_score <= max_distance and margin >= min_margin
+    median_distance = None
+    if min_bank_margin:
+        # Reuse every measured distance, including rejection examples. A
+        # median of label means would discard most of the background scores.
+        individual = [d for group in distances.values() for d in group]
+        median_distance = float(np.median(individual))
+    accepted = (
+        best_score <= max_distance
+        and margin >= min_margin
+        and bank_margin(best_score, median_distance) >= min_bank_margin
+    )
     return MatchResult(
         command=best_command if accepted else None,
         score=best_score,
@@ -264,6 +294,7 @@ def classify(
         margin=margin,
         accepted=accepted,
         per_command=per_command,
+        median_distance=median_distance,
     )
 
 

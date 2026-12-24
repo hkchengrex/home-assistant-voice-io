@@ -163,6 +163,31 @@ def test_classify_rejects_ambiguous_command() -> None:
     assert result.command is None
 
 
+def test_bank_margin_uses_all_measured_distances_before_label_pooling():
+    query = np.zeros((2, 1))
+    templates = [
+        Template(name, Path(f"{index}.wav"), query + distance)
+        for index, (name, distance) in enumerate(
+            [("alpha", 2), ("alpha", 4), ("alpha", 9), ("_not_command", 6)]
+        )
+    ]
+    settings = dict(max_distance=4, min_margin=0.2, top_k=2)
+    original = classify(query, templates, **settings)
+    assert original.accepted and original.median_distance is None
+    result = classify(query, templates, min_bank_margin=0.4, **settings)
+    assert result.accepted and result.score == 3
+    assert result.median_distance == 5
+    assert matcher.bank_margin(result.score, result.median_distance) == 0.4
+    assert not classify(query, templates, min_bank_margin=0.41, **settings).accepted
+
+
+def test_zero_median_has_no_bank_separation():
+    query = np.zeros((2, 1))
+    templates = [Template("alpha", Path("a.wav"), query)]
+    result = classify(query, templates, max_distance=1, min_margin=0, min_bank_margin=0.1)
+    assert not result.accepted
+
+
 def test_shortlist_keeps_nearest_templates_per_source_group() -> None:
     query = _features(5)
     templates = [
@@ -185,6 +210,28 @@ def test_shortlist_keeps_nearest_templates_per_source_group() -> None:
         "near.wav",
         "near.wav",
     ]
+
+
+def test_shortlist_reuses_fixed_wake_features_but_tracks_mutable_inputs(tmp_path, monkeypatch):
+    samples = np.sin(np.linspace(0, 20, 8000, dtype=np.float32)) * 0.2
+    save_wav(tmp_path / "wake" / "a.wav", Audio(samples, 16000))
+    fixed, = load_start_phrase_templates(tmp_path, start_phrase_name="wake", negative_names=set())
+    query = fixed.features.copy()
+    other = Template("wake", tmp_path / "wake" / "b.wav", query + 1)
+    original = matcher._temporal_signature
+    calls = []
+
+    def count(features):
+        calls.append(features)
+        return original(features)
+
+    monkeypatch.setattr(matcher, "_temporal_signature", count)
+    bank = [other, fixed]
+    assert shortlist_templates(query, bank, limits={"wake": 1})[0] is fixed
+    other.features[:] = query + 2
+    assert shortlist_templates(query + 2, bank, limits={"wake": 1})[0] is other
+    assert sum(x is fixed.features for x in calls) == 1
+    assert sum(x is other.features for x in calls) == 2
 
 
 def test_classify_can_limit_templates_without_changing_clear_match() -> None:

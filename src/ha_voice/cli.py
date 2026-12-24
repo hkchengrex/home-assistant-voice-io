@@ -20,6 +20,7 @@ from .control_server import VoiceControlServer
 from .diagnostics import TriggerCaptureQueue
 from .features import extract_command_features
 from .matcher import (
+    bank_margin,
     classify,
     leave_one_out_distances,
     load_start_phrase_templates,
@@ -277,6 +278,8 @@ def _print_result(result, config: AppConfig) -> int:
     for command, score in ranking:
         print(f"  {command:20} {score:.3f}")
     print(f"Margin: {result.margin:.1%}")
+    if config.recognizer.min_bank_margin:
+        print(f"Bank margin: {bank_margin(result.score, result.median_distance):.1%}")
     if (
         not result.accepted
         or result.command is None
@@ -299,6 +302,7 @@ def _classify_features(features: np.ndarray, config: AppConfig, recordings: Path
         templates,
         max_distance=config.recognizer.max_distance,
         min_margin=config.recognizer.min_margin,
+        min_bank_margin=config.recognizer.min_bank_margin,
         top_k=config.recognizer.top_k,
     )
     return _print_result(result, config)
@@ -313,6 +317,8 @@ def _format_listener_result(result: dict[str, object], config: AppConfig) -> str
     duration = result.get("audio_seconds")
     duration_text = f" audio={float(duration):.2f}s" if duration is not None else ""
     diagnostics = f"{timing_text}{duration_text}"
+    if "bank_margin" in result:
+        diagnostics += f" bank_margin={float(result['bank_margin']):.1%}"
     captured_as = result.get("captured_as")
     capture_text = f" saved={captured_as}" if captured_as is not None else ""
     diagnostic_id = result.get("diagnostic_id")
