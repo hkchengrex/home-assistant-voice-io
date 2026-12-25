@@ -395,6 +395,7 @@ def _run_continuously(
     recordings: Path,
     *,
     command_handler: CommandHandler | None = None,
+    voice_mode_class: type[VoiceMode] = VoiceMode,
 ) -> None:
     from .studio_server import match_features, match_samples
 
@@ -430,8 +431,8 @@ def _run_continuously(
         if config.responses
         else None
     )
-    mode = VoiceMode(listener, responses, output_device=_device(args.output_device),
-                     state_file=args.voice_state_file)
+    mode = voice_mode_class(listener, responses, output_device=_device(args.output_device),
+                            state_file=args.voice_state_file)
     handler = command_handler or no_action
 
     def play_command(command_name: str) -> None:
@@ -685,6 +686,7 @@ def main(
     argv: list[str] | None = None,
     *,
     command_handler: CommandHandler | None = None,
+    voice_mode_class: type[VoiceMode] = VoiceMode,
 ) -> None:
     args = _parser().parse_args(argv)
     config_path = Path(args.config).resolve()
@@ -787,6 +789,7 @@ def main(
             config,
             recordings,
             command_handler=command_handler,
+            voice_mode_class=voice_mode_class,
         )
         return
 

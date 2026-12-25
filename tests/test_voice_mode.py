@@ -11,6 +11,19 @@ from ha_voice.control_server import VoiceControlServer
 from ha_voice.voice_mode import VoiceMode
 
 
+def test_cli_accepts_a_custom_voice_mode(monkeypatch):
+    from ha_voice import cli
+    class CustomMode(VoiceMode):
+        pass
+
+    modes = []
+    monkeypatch.setattr(cli, "_run_continuously",
+                        lambda *args, **kw: modes.append(kw["voice_mode_class"]))
+    cli.main(["run"], voice_mode_class=CustomMode)
+    cli.main(["run"])
+    assert modes == [CustomMode, VoiceMode]
+
+
 def setup_mode(monkeypatch, tmp_path):
     calls = []
     listener = ContinuousListener()

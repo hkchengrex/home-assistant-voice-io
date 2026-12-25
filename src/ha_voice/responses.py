@@ -81,12 +81,17 @@ class VoiceResponsePlayer:
         previous = self._last_path.get(group)
         choices = [clip for clip in clips if len(clips) == 1 or clip.path != previous]
         clip = self.rng.choice(choices)
+        self.play_clip(clip, cancelled=cancelled)
+        if cancelled is None or not cancelled.is_set():
+            self._last_path[group] = clip.path
+        return clip.path
+
+    def play_clip(self, clip: ResponseClip, *, cancelled: threading.Event | None = None) -> None:
+        """Play a caller-selected clip through the same interruptible output path."""
         if cancelled is not None and cancelled.is_set():
-            return clip.path
+            return
         if self.playback is _sounddevice_playback:
             _sounddevice_playback(clip.samples, clip.sample_rate, self.device, cancelled=cancelled)
         else:
             # Preserve the existing three-argument custom playback contract.
             self.playback(clip.samples, clip.sample_rate, self.device)
-        self._last_path[group] = clip.path
-        return clip.path

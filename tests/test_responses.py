@@ -48,6 +48,22 @@ def test_player_requires_every_configured_group(tmp_path: Path) -> None:
         VoiceResponsePlayer(tmp_path, GROUPS)
 
 
+def test_caller_selected_clip_uses_player_output_and_cancellation(tmp_path):
+    import threading
+    _response_assets(tmp_path)
+    played = []
+    player = VoiceResponsePlayer(tmp_path, GROUPS, device=7,
+                                 playback=lambda data, rate, device: played.append((data, rate, device)))
+    clip = player.groups["day"][1]
+    cancelled = threading.Event()
+    player.play_clip(clip, cancelled=cancelled)
+    cancelled.set()
+    player.play_clip(clip, cancelled=cancelled)
+    assert len(played) == 1
+    assert played[0][0] is clip.samples
+    assert played[0][1:] == (clip.sample_rate, 7)
+
+
 def test_standard_playback_can_be_interrupted_without_waiting_for_clip(monkeypatch) -> None:
     import sys
     import threading
